@@ -2,34 +2,99 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Kota Merdeka 3D - Ultimate Open World</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Kota Merdeka 3D - Definitive Edition</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div id="hud">
     <div class="top-right">
+      <div class="weapon-hud" id="weapon-hud">
+        <span id="weapon-icon">🔫</span>
+        <div>
+          <div id="weapon-name">PISTOL</div>
+          <div id="ammo-count">∞</div>
+        </div>
+      </div>
       <div class="stat-box money">Rp <span id="money">500.000</span></div>
       <div class="bars">
         <div class="bar-wrap"><div id="health-bar" class="bar health"></div></div>
         <div class="bar-wrap"><div id="armor-bar" class="bar armor"></div></div>
+        <div class="bar-wrap"><div id="stamina-bar" class="bar stamina"></div></div>
       </div>
       <div class="stat-box wanted" id="wanted">☆☆☆☆☆</div>
-      <div class="stat-box time-box" id="clock">12:00</div>
+      <div class="stat-box time-box" id="clock">16:30</div>
     </div>
 
-    <div class="mission-box" id="mission-text">
-      <b>MISI AKTIF:</b><br>
-      Ambil paket biru di kota atau kendarai mobil sport merah!
-    </div>
+    <div class="mission-box" id="mission-text">Memuat misi...</div>
 
     <div class="bottom-row">
-      <div class="radar-container">
+      <div class="radar-container" id="radar-wrap" title="Tekan M untuk Peta Besar">
         <canvas id="radar" width="150" height="150"></canvas>
       </div>
+
       <div class="controls-hint">
-        <b>WASD</b>: Gerak/Setir &nbsp;|&nbsp; <b>SHIFT</b>: Lari/Nitro &nbsp;|&nbsp; <b>F</b>: Naik/Turun Mobil &nbsp;|&nbsp; <b>Klik Kiri</b>: Tembak &nbsp;|&nbsp; <b>R</b>: Reset Posisi
+        <b>WASD</b>: Gerak | <b>SHIFT</b>: Lari/Nitro | <b>SPASI</b>: Lompat/Drift | <b>F</b>: Naik Kendaraan | <b>B</b>: Toko/Bengkel/Masuk Gedung | <b>M</b>: Peta | <b>ESC</b>: Pause
       </div>
+
+      <div class="right-widgets">
+        <button id="action-zone-btn" class="zone-btn">AKSI [B]</button>
+        <div id="radio-box" class="widget-pill">RADIO [Q]: OFF</div>
+        <div id="speedo-box" class="widget-pill speedo">0 KM/H</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- KONTROL LAYAR SENTUH (MOBILE) -->
+  <div id="mobile-controls">
+    <div class="dpad">
+      <button data-key="KeyW">▲</button>
+      <div>
+        <button data-key="KeyA">◀</button>
+        <button data-key="KeyS">▼</button>
+        <button data-key="KeyD">▶</button>
+      </div>
+    </div>
+    <div class="mobile-actions">
+      <button id="m-shoot">TEMBAK</button>
+      <button id="m-car">NAIK [F]</button>
+      <button id="m-jump">LOMPAT</button>
+      <button id="m-map">PETA [M]</button>
+    </div>
+  </div>
+
+  <!-- PETA BESAR (TOMBOL M) -->
+  <div id="fullmap-modal" class="modal-overlay">
+    <div class="modal-card map-card">
+      <h2>PETA KOTA MERDEKA</h2>
+      <p>Klik di mana saja pada peta untuk menaruh Waypoint GPS (Kuning) • Tekan <b>M</b> untuk tutup</p>
+      <canvas id="fullmap-canvas" width="440" height="440"></canvas>
+      <div class="map-legend">
+        <span>⚪ Kamu</span>
+        <span>🔵 Misi</span>
+        <span>🟡 Waypoint</span>
+        <span>🟣 Bengkel</span>
+        <span>🟠 Senjata</span>
+        <span>🟢 Safehouse/Resto</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- MENU PAUSE & PENGATURAN GRAFIK (TOMBOL ESC) -->
+  <div id="pause-modal" class="modal-overlay">
+    <div class="modal-card">
+      <h2>GAME DIJEDA (PAUSE)</h2>
+      <label>Kualitas Grafik & Bayangan:
+        <select id="gfx-quality">
+          <option value="high" selected>Tinggi (Bayangan HD)</option>
+          <option value="low">Ringan (FPS Maksimal)</option>
+        </select>
+      </label>
+      <label>Sensitivitas Kamera:
+        <input type="range" id="cam-sens" min="1" max="8" value="3">
+      </label>
+      <button id="resume-btn" class="primary-btn">Lanjutkan Bermain</button>
+      <button id="reset-pos-btn" class="secondary-btn">Reset Posisi Karakter</button>
     </div>
   </div>
 
@@ -37,7 +102,7 @@
   <div id="wasted-screen">
     <h1>WASTED</h1>
     <p>Biaya Rumah Sakit: -Rp 100.000</p>
-    <button id="respawn-btn">Lanjut Bermain</button>
+    <button id="respawn-btn" class="primary-btn">Lanjut Bermain</button>
   </div>
 
   <canvas id="game-canvas"></canvas>
