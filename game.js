@@ -2427,4 +2427,783 @@ animate();
   }
   requestAnimationFrame(patchLoop);
 })();
+  // ============================================================================
+// FIX SENJATA BELIAN (SHOTGUN DLL) BISA DIPAKAI & DI-SCROLL
+// ============================================================================
+(function() {
+  if (typeof player === 'undefined') return;
+
+  // Pastikan daftar senjata pemain terhubung dengan senjata yang dibeli
+  const weaponCatalog = [
+    { id: 'fist', name: 'TANGAN KOSONG', ammo: '∞', damage: 15, rate: 400 },
+    { id: 'pistol', name: 'PISTOL 9MM', ammo: '∞', damage: 30, rate: 280 },
+    { id: 'shotgun', name: 'SHOTGUN', ammo: 60, damage: 85, rate: 750 },
+    { id: 'smg', name: 'MICRO SMG', ammo: 180, damage: 22, rate: 100 },
+    { id: 'rifle', name: 'AK-47 RIFLE', ammo: 150, damage: 45, rate: 140 }
+  ];
+
+  let activeIdx = 1;
+
+  function getOwnedList() {
+    if (Array.isArray(player.weapons) && player.weapons.length > 0) return player.weapons;
+    if (Array.isArray(player.inventory) && player.inventory.length > 0) return player.inventory;
+    // Jika pembelian tersimpan sebagai flag boolean atau ammo
+    const list = ['fist', 'pistol'];
+    if (player.hasShotgun || (player.ammo && player.ammo.shotgun > 0)) list.push('shotgun');
+    if (player.hasSmg || (player.ammo && player.ammo.smg > 0)) list.push('smg');
+    if (player.hasRifle || (player.ammo && player.ammo.rifle > 0)) list.push('rifle');
+    return list;
+  }
+
+  function equipByIndex(idx) {
+    const owned = getOwnedList();
+    if (!owned.length) return;
+    activeIdx = ((idx % owned.length) + owned.length) % owned.length;
+    const chosen = owned[activeIdx];
+    const wId = typeof chosen === 'string' ? chosen : (chosen.id || chosen.name || 'pistol').toLowerCase();
+    const spec = weaponCatalog.find(w => wId.includes(w.id)) || weaponCatalog[1];
+
+    player.currentWeapon = spec.id;
+    player.weapon = spec.id;
+
+    // Update tampilan nama senjata di HUD kanan atas
+    document.querySelectorAll('div, span').forEach(el => {
+      if (el.children.length === 0 && /PISTOL|TANGAN|SHOTGUN|SMG|AK-47/i.test(el.textContent)) {
+        el.textContent = spec.name;
+      }
+    });
+
+    // Tampilkan visual laras senjata di tangan karakter
+    if (player.weaponMesh) {
+      player.weaponMesh.visible = spec.id !== 'fist';
+      player.weaponMesh.scale.set(
+        spec.id === 'shotgun' ? 1.4 : 1,
+        spec.id === 'shotgun' ? 1.3 : 1,
+        spec.id === 'shotgun' ? 2.2 : 1
+      );
+    }
+  }
+
+  // Dengarkan tombol angka 1-5, Q, atau Scroll Mouse untuk ganti ke Shotgun
+  window.addEventListener('keydown', (e) => {
+    if (e.key >= '1' && e.key <= '5') {
+      equipByIndex(parseInt(e.key, 10) - 1);
+    } else if (e.key.toLowerCase() === 'q') {
+      equipByIndex(activeIdx + 1);
+    }
+  });
+
+  window.addEventListener('wheel', (e) => {
+    equipByIndex(activeIdx + (e.deltaY > 0 ? 1 : -1));
+  });
+})();
+  // ============================================================================
+// BANGUNAN 3D UNTUK SEMUA ZONA LAYANAN (BENGKEL, TOKO SENJATA, BUTIK, DLL)
+// ============================================================================
+(function() {
+  if (typeof scene === 'undefined') return;
+
+  function makeBoard(title, sub, bg, fg) {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 160;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, 512, 160);
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 8; ctx.strokeRect(6, 6, 500, 148);
+    ctx.fillStyle = fg; ctx.font = 'bold 40px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(title, 256, 70);
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText(sub, 256, 120);
+    return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) });
+  }
+
+  function addZoneBuilding(zoneObj, w, h, d, wallColor, doorColor, title, sub, bg, fg) {
+    if (!zoneObj || !zoneObj.position) return;
+    const g = new THREE.Group();
+    g.position.set(zoneObj.position.x, 0, zoneObj.position.z - (d / 2 + 4.5));
+
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, d),
+      new THREE.MeshStandardMaterial({ color: wallColor })
+    );
+    body.position.y = h / 2;
+    g.add(body);
+
+    const door = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.min(5, w * 0.4), Math.min(3.8, h * 0.65), 0.35),
+      new THREE.MeshStandardMaterial({ color: doorColor })
+    );
+    door.position.set(0, Math.min(1.9, h * 0.325), d / 2 + 0.1);
+    g.add(door);
+
+    const board = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.min(10, w * 0.8), 1.6, 0.3),
+      makeBoard(title, sub, bg, fg)
+    );
+    board.position.set(0, h - 1.1, d / 2 + 0.2);
+    g.add(board);
+
+    scene.add(g);
+  }
+
+  if (typeof garageZone !== 'undefined')
+    addZoneBuilding(garageZone, 16, 6.5, 11, 0x334155, 0xf59e0b, 'BENGKEL PAY & SPRAY', 'PERBAIKI & CAT [B]', '#f59e0b', '#0f172a');
+
+  if (typeof gunShopZone !== 'undefined')
+    addZoneBuilding(gunShopZone, 14, 6, 10, 0x1c1917, 0x991b1b, 'AMMU-NATION', 'TOKO SENJATA [B]', '#991b1b', '#facc15');
+
+  if (typeof boutiqueZone !== 'undefined')
+    addZoneBuilding(boutiqueZone, 14, 6.5, 10, 0xfdf2f8, 0xdb2777, 'BUTIK MERDEKA', 'GANTI BAJU & GAYA [B]', '#db2777', '#ffffff');
+
+  if (typeof safehouseZone !== 'undefined')
+    addZoneBuilding(safehouseZone, 16, 7.5, 12, 0xe2e8f0, 0x1e40af, 'SAFEHOUSE PEMAIN', 'ISTIRAHAT & SIMPAN [B]', '#1e40af', '#ffffff');
+
+  if (typeof gymZone !== 'undefined')
+    addZoneBuilding(gymZone, 16, 6.5, 11, 0x1e293b, 0x16a34a, 'GYM & BILLIARD', 'LATIHAN OTOT [B]', '#16a34a', '#ffffff');
+
+  if (typeof blackMarketZone !== 'undefined')
+    addZoneBuilding(blackMarketZone, 13, 5.5, 9, 0x09090b, 0x7e22ce, 'BLACK MARKET', 'BARANG ILEGAL [B]', '#581c87', '#facc15');
+
+  if (typeof hospitalZone !== 'undefined')
+    addZoneBuilding(hospitalZone, 20, 13, 14, 0xf8fafc, 0xdc2626, 'RUMAH SAKIT KOTA', 'UGD & PERAWATAN 24 JAM', '#ffffff', '#dc2626');
+})();
+  // ============================================================================
+// MISI KHUSUS: SNIPER ASSASSINATION (TEROPONG SCOPE + KETUA GENG KRIMINAL)
+// ============================================================================
+(function initSniperMission() {
+  if (typeof scene === 'undefined' || typeof camera === 'undefined') return;
+
+  // 1. OVERLAY TEROPONG SNIPER (CROSSHAIR + ZOOM + TAHAN NAPAS)
+  const scopeOverlay = document.createElement('div');
+  scopeOverlay.id = 'sniperScopeOverlay';
+  scopeOverlay.style.cssText = `
+    position: fixed; inset: 0; pointer-events: none; z-index: 9998;
+    display: none;
+    background: radial-gradient(circle at center, transparent 26%, rgba(0,0,0,0.96) 34%);
+  `;
+  scopeOverlay.innerHTML = `
+    <div style="position:absolute; top:50%; left:0; right:0; height:1px; background:rgba(239,68,68,0.75);"></div>
+    <div style="position:absolute; left:50%; top:0; bottom:0; width:1px; background:rgba(239,68,68,0.75);"></div>
+    <div style="position:absolute; top:50%; left:50%; width:10px; height:10px; margin:-5px 0 0 -5px; border:2px solid #ef4444; border-radius:50%;"></div>
+    <div id="scopeHudInfo" style="position:absolute; bottom:18%; left:50%; transform:translateX(-50%); color:#4ade80; font-family:monospace; font-size:13px; background:rgba(0,0,0,0.65); padding:4px 10px; border-radius:4px;">
+      ZOOM 4x | [SHIFT] TAHAN NAPAS | [KLIK KIRI] TEMBAK
+    </div>
+  `;
+  document.body.appendChild(scopeOverlay);
+
+  // Banner Alur Cerita Misi di Layar Atas
+  const missionBanner = document.createElement('div');
+  missionBanner.style.cssText = `
+    position: fixed; top: 68px; left: 50%; transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.9); border: 1px solid #facc15; color: #fef08a;
+    padding: 8px 16px; border-radius: 6px; font-family: sans-serif; font-size: 13px;
+    font-weight: bold; z-index: 9997; display: none; text-align: center;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+  `;
+  document.body.appendChild(missionBanner);
+
+  function showStoryMsg(text, duration = 5500) {
+    missionBanner.textContent = text;
+    missionBanner.style.display = 'block';
+    clearTimeout(missionBanner._t);
+    if (duration > 0) {
+      missionBanner._t = setTimeout(() => { missionBanner.style.display = 'none'; }, duration);
+    }
+  }
+
+  // 2. TITIK MULAI MISI SNIPER DI KOTA (LINGKARAN KUNING BERCAHAYA)
+  const startSpot = new THREE.Vector3(35, 0.1, 35);
+  const startRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.6, 2.2, 24),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide })
+  );
+  startRing.rotation.x = -Math.PI / 2;
+  startRing.position.copy(startSpot);
+  scene.add(startRing);
+
+  // 3. STATE MISI SNIPER & KELOMPOK GENG KRIMINAL
+  const sniperState = {
+    active: false,
+    stage: 'idle', // idle -> infiltrate -> eliminate -> escape
+    hasSniper: false,
+    ammo: 10,
+    isScoped: false,
+    holdBreath: false,
+    defaultFov: camera.fov || 60,
+    boss: null,
+    guards: [],
+    escapePoint: new THREE.Vector3(-45, 0.1, 45),
+    escapeRing: null
+  };
+
+  function buildGangMember(x, z, isBoss) {
+    const g = new THREE.Group();
+    const coat = new THREE.Mesh(
+      new THREE.BoxGeometry(0.65, 1.15, 0.4),
+      new THREE.MeshStandardMaterial({ color: isBoss ? 0x991b1b : 0x18181b })
+    );
+    coat.position.y = 0.95;
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24, 10, 10),
+      new THREE.MeshStandardMaterial({ color: 0xf1c27d })
+    );
+    head.position.y = 1.72;
+    g.add(coat, head);
+
+    if (isBoss) {
+      // Topi Fedora Emas Ketua Geng agar mudah dikenali lewat teropong
+      const hat = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.32, 0.38, 0.18, 12),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15 })
+      );
+      hat.position.y = 1.94;
+      g.add(hat);
+    }
+
+    g.position.set(x, 0, z);
+    scene.add(g);
+    return {
+      mesh: g,
+      hp: isBoss ? 100 : 75,
+      isBoss,
+      alerted: false,
+      dead: false
+    };
+  }
+
+  function startSniperContract() {
+    if (sniperState.active) return;
+    sniperState.active = true;
+    sniperState.stage = 'eliminate';
+    sniperState.hasSniper = true;
+    sniperState.ammo = 10;
+    startRing.visible = false;
+
+    if (typeof player !== 'undefined' && player) {
+      player.currentWeapon = 'sniper';
+      player.weapon = 'sniper';
+    }
+
+    // Munculkan Ketua Geng (Topi Emas) + 4 Pengawal di Distrik Utara (x: 40, z: -75)
+    sniperState.boss = buildGangMember(40, -75, true);
+    sniperState.guards = [
+      buildGangMember(37, -73, false),
+      buildGangMember(43, -73, false),
+      buildGangMember(37, -77, false),
+      buildGangMember(43, -77, false)
+    ];
+
+    showStoryMsg('KONTRAK SNIPER: Ketua Geng (Topi Emas) berada di Utara (X:40, Z:-75). Tekan [KLIK KANAN / Z] untuk Teropong!', 0);
+  }
+
+  function toggleScope(forceState) {
+    if (!sniperState.hasSniper) return;
+    sniperState.isScoped = typeof forceState === 'boolean' ? forceState : !sniperState.isScoped;
+    scopeOverlay.style.display = sniperState.isScoped ? 'block' : 'none';
+    camera.fov = sniperState.isScoped ? 16 : sniperState.defaultFov;
+    camera.updateProjectionMatrix();
+    if (typeof player !== 'undefined' && player && player.mesh) {
+      player.mesh.visible = !sniperState.isScoped;
+    }
+  }
+
+  function fireSniperShot() {
+    if (!sniperState.hasSniper || sniperState.ammo <= 0) return;
+    sniperState.ammo--;
+
+    // Suara dentuman senapan sniper
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AC();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(160, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(32, ctx.currentTime + 0.35);
+      gain.gain.setValueAtTime(0.3, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(); osc.stop(ctx.currentTime + 0.36);
+    } catch (e) {}
+
+    // Raycast tepat ke tengah layar teropong
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(0, 0), camera);
+    const targets = [];
+    if (sniperState.boss && !sniperState.boss.dead) targets.push(sniperState.boss);
+    sniperState.guards.forEach(g => { if (!g.dead) targets.push(g); });
+
+    let hitSomeone = false;
+    for (const t of targets) {
+      const hits = ray.intersectObjects(t.mesh.children, true);
+      if (hits.length > 0) {
+        hitSomeone = true;
+        t.hp -= 120; // Satu tembakan sniper mematikan
+        if (t.hp <= 0) {
+          t.dead = true;
+          t.mesh.rotation.x = Math.PI / 2;
+          t.mesh.position.y = 0.2;
+          if (t.isBoss) {
+            toggleScope(false);
+            sniperState.stage = 'escape';
+            sniperState.escapeRing = new THREE.Mesh(
+              new THREE.RingGeometry(1.8, 2.5, 24),
+              new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide })
+            );
+            sniperState.escapeRing.rotation.x = -Math.PI / 2;
+            sniperState.escapeRing.position.copy(sniperState.escapePoint);
+            scene.add(sniperState.escapeRing);
+            showStoryMsg('TARGET TEWAS! Kabur ke Titik Hijau Aman (X:-45, Z:45) untuk ambil bayaran $25.000!', 0);
+          }
+        }
+        break;
+      }
+    }
+
+    // Jika meleset atau menembak pengawal, seluruh geng panik
+    if (sniperState.boss && !sniperState.boss.dead) {
+      sniperState.boss.alerted = true;
+      sniperState.guards.forEach(g => (g.alerted = true));
+      if (!hitSomeone) {
+        showStoryMsg('TEMBAKAN MELESET! Ketua Geng panik & mulai lari, cepat habisi sebelum kabur!', 4000);
+      }
+    }
+  }
+
+  // 4. KONTROL TOMBOL & MOUSE SNIPER
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if (k === 'm' && !sniperState.active) startSniperContract();
+    if (k === 'z' && sniperState.hasSniper) toggleScope();
+    if (e.key === 'Shift') sniperState.holdBreath = true;
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'Shift') sniperState.holdBreath = false;
+  });
+
+  window.addEventListener('mousedown', (e) => {
+    if (!sniperState.hasSniper) return;
+    if (e.button === 2) {
+      e.preventDefault();
+      toggleScope();
+    } else if (e.button === 0 && sniperState.isScoped) {
+      fireSniperShot();
+    }
+  });
+
+  window.addEventListener('contextmenu', (e) => {
+    if (sniperState.hasSniper) e.preventDefault();
+  });
+
+  // 5. UPDATE LOOP MISI SNIPER
+  function sniperLoop() {
+    if (typeof player !== 'undefined' && player && player.mesh) {
+      // Cek pemain masuk lingkaran kuning mulai misi
+      if (!sniperState.active && player.mesh.position.distanceTo(startSpot) < 2.8) {
+        startSniperContract();
+      }
+
+      // Efek goyangan napas saat memakai teropong (berkurang jika tekan Shift)
+      if (sniperState.isScoped) {
+        const sway = sniperState.holdBreath ? 0.0002 : 0.0022;
+        const t = performance.now() * 0.003;
+        camera.rotation.y += Math.sin(t) * sway;
+        camera.rotation.x += Math.cos(t * 1.3) * sway;
+
+        const infoEl = document.getElementById('scopeHudInfo');
+        if (infoEl && sniperState.boss) {
+          const dist = Math.round(player.mesh.position.distanceTo(sniperState.boss.mesh.position));
+          infoEl.textContent = `JARAK TARGET: ${dist}m | PELURU: ${sniperState.ammo} | ${sniperState.holdBreath ? 'NAPAS DITAHAN (STABIL)' : '[SHIFT] TAHAN NAPAS'}`;
+        }
+      }
+
+      // Gerakan Ketua Geng & Pengawal jika panik
+      if (sniperState.stage === 'eliminate' && sniperState.boss && !sniperState.boss.dead && sniperState.boss.alerted) {
+        sniperState.boss.mesh.position.z -= 0.08;
+        sniperState.guards.forEach((g) => {
+          if (!g.dead) {
+            const dir = new THREE.Vector3().subVectors(player.mesh.position, g.mesh.position).normalize();
+            g.mesh.position.addScaledVector(dir, 0.05);
+          }
+        });
+      }
+
+      // Cek pemain sampai ke titik kabur hijau
+      if (sniperState.stage === 'escape' && player.mesh.position.distanceTo(sniperState.escapePoint) < 3.2) {
+        sniperState.stage = 'idle';
+        sniperState.active = false;
+        if (sniperState.escapeRing) scene.remove(sniperState.escapeRing);
+        if (typeof player.money === 'number') player.money += 25000;
+        showStoryMsg('MISI SNIPER SELESAI! Kontrak tuntas, kamu menerima bayaran +$25.000!', 6000);
+      }
+    }
+    requestAnimationFrame(sniperLoop);
+  }
+  requestAnimationFrame(sniperLoop);
+})();
+  // ============================================================================
+// GEDUNG MARKAS SNIPER (MASUK INTERIOR + LAPTOP INTELIJEN + RAK SENJATA)
+// ============================================================================
+(function initSniperHideoutBuilding() {
+  if (typeof scene === 'undefined' || typeof camera === 'undefined') return;
+
+  // Lokasi gedung pengintai tepat menghadap distrik utara (X: 35, Z: -20)
+  const bX = 35;
+  const bZ = -20;
+  const hideout = new THREE.Group();
+  hideout.position.set(bX, 0, bZ);
+
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x1e293b });
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0x334155 });
+  const glassMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.25 });
+
+  // Lantai Bawah & Lantai 2 (Tinggi 4.5m biar sudut tembak sniper enak)
+  const floor1 = new THREE.Mesh(new THREE.BoxGeometry(12, 0.3, 10), floorMat);
+  floor1.position.y = 0.15;
+  const floor2 = new THREE.Mesh(new THREE.BoxGeometry(12, 0.35, 10), floorMat);
+  floor2.position.y = 4.5;
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.4, 10.6), wallMat);
+  roof.position.y = 8.8;
+  hideout.add(floor1, floor2, roof);
+
+  // Dinding Kiri & Kanan
+  const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8.8, 10), wallMat);
+  leftWall.position.set(-5.8, 4.4, 0);
+  const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8.8, 10), wallMat);
+  rightWall.position.set(5.8, 4.4, 0);
+  hideout.add(leftWall, rightWall);
+
+  // Dinding Selatan (Pintu Masuk Lebar di Tengah)
+  const backLeft = new THREE.Mesh(new THREE.BoxGeometry(4.2, 8.8, 0.4), wallMat);
+  backLeft.position.set(-3.9, 4.4, 4.8);
+  const backRight = new THREE.Mesh(new THREE.BoxGeometry(4.2, 8.8, 0.4), wallMat);
+  backRight.position.set(3.9, 4.4, 4.8);
+  const backTop = new THREE.Mesh(new THREE.BoxGeometry(3.6, 5.2, 0.4), wallMat);
+  backTop.position.set(0, 6.2, 4.8);
+  hideout.add(backLeft, backRight, backTop);
+
+  // Dinding Utara (Menghadap Target: Lantai 2 pakai Jendela Pengintai Besar)
+  const frontBottom = new THREE.Mesh(new THREE.BoxGeometry(12, 5.4, 0.4), wallMat);
+  frontBottom.position.set(0, 2.7, -4.8);
+  const sniperWindow = new THREE.Mesh(new THREE.BoxGeometry(11.2, 3.2, 0.15), glassMat);
+  sniperWindow.position.set(0, 7.0, -4.8);
+  hideout.add(frontBottom, sniperWindow);
+
+  // Tangga Jalan Naik dari Lantai 1 ke Lantai 2 (Sisi Kiri Dalam)
+  const ramp = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.25, 6.8), new THREE.MeshStandardMaterial({ color: 0x475569 }));
+  ramp.position.set(-4.2, 2.3, 0.5);
+  ramp.rotation.x = Math.atan2(4.5, 6.2);
+  hideout.add(ramp);
+
+  // Papan Nama Gedung di Atas Pintu Masuk
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = 512; signCanvas.height = 128;
+  const sCtx = signCanvas.getContext('2d');
+  sCtx.fillStyle = '#0f172a'; sCtx.fillRect(0, 0, 512, 128);
+  sCtx.strokeStyle = '#facc15'; sCtx.lineWidth = 6; sCtx.strokeRect(4, 4, 504, 120);
+  sCtx.fillStyle = '#facc15'; sCtx.font = 'bold 34px sans-serif'; sCtx.textAlign = 'center';
+  sCtx.fillText('SAFEHOUSE & POS SNIPER', 256, 56);
+  sCtx.fillStyle = '#e2e8f0'; sCtx.font = '22px sans-serif';
+  sCtx.fillText('MASUK LEWAT PINTU SELATAN', 256, 98);
+  const signBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(6.5, 1.3, 0.25),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(signCanvas) })
+  );
+  signBoard.position.set(0, 4.4, 5.1);
+  hideout.add(signBoard);
+
+  // --- FASILITAS LANTAI 2 (MEJA LAPTOP INTELIJEN, RAK SNIPER, KOTAK P3K) ---
+  // 1. Meja Kerja + Laptop Menyala
+  const desk = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.9, 1.4), new THREE.MeshStandardMaterial({ color: 0x78350f }));
+  desk.position.set(2.2, 5.1, -2.5);
+  const laptopBase = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.08, 0.55), new THREE.MeshStandardMaterial({ color: 0x94a3b8 }));
+  laptopBase.position.set(2.2, 5.6, -2.5);
+  const laptopScreen = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.52, 0.06), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
+  laptopScreen.position.set(2.2, 5.86, -2.75);
+  laptopScreen.rotation.x = 0.2;
+  hideout.add(desk, laptopBase, laptopScreen);
+
+  // 2. Rak Senjata Sniper
+  const rack = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.8, 0.7), new THREE.MeshStandardMaterial({ color: 0x27272a }));
+  rack.position.set(-1.5, 5.55, -3.6);
+  const rifleProp = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.14, 0.14), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
+  rifleProp.position.set(-1.5, 5.8, -3.2);
+  hideout.add(rack, rifleProp);
+
+  // 3. Kotak P3K & Sofa Istirahat
+  const sofa = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.85, 1.1), new THREE.MeshStandardMaterial({ color: 0x991b1b }));
+  sofa.position.set(3.2, 5.05, 2.5);
+  const medkit = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.45, 0.5), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+  medkit.position.set(3.2, 5.7, 2.5);
+  hideout.add(sofa, medkit);
+
+  scene.add(hideout);
+
+  // HUD Interaksi Fasilitas dalam Gedung
+  const interactHint = document.createElement('div');
+  interactHint.style.cssText = `
+    position: fixed; bottom: 115px; left: 50%; transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.92); color: #38bdf8; border: 1px solid #38bdf8;
+    padding: 7px 14px; border-radius: 6px; font-family: sans-serif; font-size: 13px;
+    font-weight: bold; z-index: 9996; display: none;
+  `;
+  document.body.appendChild(interactHint);
+
+  let activeFacility = null;
+
+  // Koordinat dunia fasilitas di lantai 2
+  const laptopWorldPos = new THREE.Vector3(bX + 2.2, 4.65, bZ - 2.5);
+  const rackWorldPos = new THREE.Vector3(bX - 1.5, 4.65, bZ - 3.6);
+  const medkitWorldPos = new THREE.Vector3(bX + 3.2, 4.65, bZ + 2.5);
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() !== 'e' || !activeFacility) return;
+
+    if (activeFacility === 'laptop') {
+      interactHint.textContent = 'INTELIJEN: Target Boss Naga Hitam terdeteksi di Utara (X:40, Z:-75)! Tekan [M] lalu [KLIK KANAN / Z] di jendela!';
+      // Trigger misi sniper otomatis jika belum aktif
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm' }));
+    } else if (activeFacility === 'rack') {
+      if (typeof player !== 'undefined' && player) {
+        player.currentWeapon = 'sniper';
+        player.weapon = 'sniper';
+      }
+      interactHint.textContent = 'SENJATA DIAMBIL: Sniper Rifle + Teropong 4x siap dipakai dari jendela depan!';
+    } else if (activeFacility === 'medkit') {
+      if (typeof player !== 'undefined' && player && typeof player.hp === 'number') {
+        player.hp = player.maxHp || 100;
+      }
+      interactHint.textContent = 'MEDKIT DIGUNAKAN: Darah pulih 100%!';
+    }
+  });
+
+  function hideoutLoop() {
+    if (typeof player !== 'undefined' && player && player.mesh) {
+      const p = player.mesh.position;
+      const inX = Math.abs(p.x - bX) < 5.4;
+      const inZ = Math.abs(p.z - bZ) < 4.5;
+
+      // Naik-turun tangga otomatis ke lantai 2 saat berjalan di area tangga kiri
+      if (inX && inZ && p.x < bX - 2.8) {
+        const progress = Math.max(0, Math.min(1, (3.6 - (p.z - bZ)) / 6.6));
+        p.y = progress * 4.65;
+      } else if (!inX || !inZ) {
+        if (p.y > 0.1 && p.y <= 4.8) p.y = 0;
+      }
+
+      // Cek jarak ke fasilitas di lantai 2
+      if (p.y > 3.8 && inX && inZ) {
+        if (p.distanceTo(laptopWorldPos) < 2.2) {
+          activeFacility = 'laptop';
+          interactHint.textContent = 'Tekan [E] untuk Akses Laptop Intelijen & Lacak Target Sniper';
+          interactHint.style.display = 'block';
+        } else if (p.distanceTo(rackWorldPos) < 2.2) {
+          activeFacility = 'rack';
+          interactHint.textContent = 'Tekan [E] untuk Ambil Senjata Sniper Rifle';
+          interactHint.style.display = 'block';
+        } else if (p.distanceTo(medkitWorldPos) < 2.2) {
+          activeFacility = 'medkit';
+          interactHint.textContent = 'Tekan [E] untuk Gunakan Kotak P3K (Full HP)';
+          interactHint.style.display = 'block';
+        } else {
+          activeFacility = null;
+          interactHint.style.display = 'none';
+        }
+      } else {
+        activeFacility = null;
+        interactHint.style.display = 'none';
+      }
+    }
+    requestAnimationFrame(hideoutLoop);
+  }
+  requestAnimationFrame(hideoutLoop);
+})();
+  // ============================================================================
+// MAIN MENU (START), TOMBOL PAUSE, & BUKU PANDUAN KONTROL LENGKAP
+// ============================================================================
+(function initMenuPauseAndGuideBook() {
+  // 1. OVERLAY MAIN MENU (LAYAR AWAL START GAME)
+  const mainMenu = document.createElement('div');
+  mainMenu.id = 'kotaMerdekaMainMenu';
+  mainMenu.style.cssText = `
+    position: fixed; inset: 0; z-index: 10050;
+    background: linear-gradient(135deg, rgba(15,23,42,0.96), rgba(30,41,59,0.94));
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    color: #f8fafc; font-family: sans-serif; text-align: center; padding: 20px;
+  `;
+  mainMenu.innerHTML = `
+    <div style="font-size: 13px; letter-spacing: 3px; color: #facc15; font-weight: bold; margin-bottom: 6px;">OPEN WORLD ACTION 3D</div>
+    <h1 style="font-size: 38px; margin: 0 0 8px; color: #ffffff; text-shadow: 0 4px 16px rgba(0,0,0,0.6);">KOTA MERDEKA 3D</h1>
+    <p style="max-width: 440px; font-size: 13px; color: #cbd5e1; margin: 0 0 24px; line-height: 1.5;">
+      Jelajahi kota bebas, kendarai mobil & motor, jalankan kontrak Sniper jarak jauh, dan kuasai jalanan!
+    </p>
+    <div style="display: flex; flex-direction: column; gap: 12px; width: 240px;">
+      <button id="btnStartMainGame" style="padding: 13px 20px; font-size: 15px; font-weight: bold; border: none; border-radius: 8px; background: #22c55e; color: #052e16; cursor: pointer; box-shadow: 0 4px 14px rgba(34,197,94,0.4);">
+        ▶ START GAME
+      </button>
+      <button id="btnOpenGuideFromMenu" style="padding: 11px 20px; font-size: 14px; font-weight: bold; border: 1px solid #38bdf8; border-radius: 8px; background: rgba(15,23,42,0.8); color: #38bdf8; cursor: pointer;">
+        📖 BUKU PANDUAN KONTROL
+      </button>
+    </div>
+  `;
+  document.body.appendChild(mainMenu);
+
+  // 2. TOMBOL PAUSE & BUKU PANDUAN DI POJOK KIRI ATAS SAAT BERMAIN
+  const topControlBar = document.createElement('div');
+  topControlBar.style.cssText = `
+    position: fixed; top: 12px; left: 12px; z-index: 10020;
+    display: flex; gap: 8px; font-family: sans-serif;
+  `;
+  topControlBar.innerHTML = `
+    <button id="btnPauseGame" style="padding: 7px 12px; font-size: 12px; font-weight: bold; border: 1px solid #facc15; border-radius: 6px; background: rgba(15,23,42,0.88); color: #facc15; cursor: pointer;">
+      ⏸ PAUSE [P]
+    </button>
+    <button id="btnGuideQuick" style="padding: 7px 12px; font-size: 12px; font-weight: bold; border: 1px solid #38bdf8; border-radius: 6px; background: rgba(15,23,42,0.88); color: #38bdf8; cursor: pointer;">
+      📖 PANDUAN [H]
+    </button>
+  `;
+  document.body.appendChild(topControlBar);
+
+  // 3. OVERLAY MENU PAUSE
+  const pauseOverlay = document.createElement('div');
+  pauseOverlay.id = 'kotaMerdekaPauseMenu';
+  pauseOverlay.style.cssText = `
+    position: fixed; inset: 0; z-index: 10040;
+    background: rgba(2, 6, 23, 0.85); backdrop-filter: blur(4px);
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    color: #f8fafc; font-family: sans-serif; text-align: center;
+  `;
+  pauseOverlay.innerHTML = `
+    <h2 style="font-size: 30px; margin: 0 0 6px; color: #facc15;">⏸ GAME DIJEDA (PAUSE)</h2>
+    <p style="font-size: 13px; color: #94a3b8; margin: 0 0 22px;">Pilih opsi di bawah untuk melanjutkan permainan</p>
+    <div style="display: flex; flex-direction: column; gap: 11px; width: 250px;">
+      <button id="btnResumeGame" style="padding: 12px; font-size: 14px; font-weight: bold; border: none; border-radius: 8px; background: #22c55e; color: #052e16; cursor: pointer;">
+        ▶ LANJUTKAN MAIN [P]
+      </button>
+      <button id="btnGuideFromPause" style="padding: 11px; font-size: 14px; font-weight: bold; border: 1px solid #38bdf8; border-radius: 8px; background: #0f172a; color: #38bdf8; cursor: pointer;">
+        📖 BUKA BUKU PANDUAN
+      </button>
+      <button id="btnBackToMainMenu" style="padding: 11px; font-size: 14px; font-weight: bold; border: 1px solid #ef4444; border-radius: 8px; background: #450a0a; color: #fecaca; cursor: pointer;">
+        🏠 KEMBALI KE MAIN MENU
+      </button>
+    </div>
+  `;
+  document.body.appendChild(pauseOverlay);
+
+  // 4. MODAL BUKU PANDUAN KONTROL LENGKAP
+  const guideModal = document.createElement('div');
+  guideModal.id = 'kotaMerdekaGuideModal';
+  guideModal.style.cssText = `
+    position: fixed; inset: 0; z-index: 10060;
+    background: rgba(2, 6, 23, 0.92);
+    display: none; align-items: center; justify-content: center;
+    padding: 16px; font-family: sans-serif; color: #f1f5f9;
+  `;
+  guideModal.innerHTML = `
+    <div style="background: #0f172a; border: 1px solid #38bdf8; border-radius: 12px; max-width: 560px; width: 100%; max-height: 85vh; overflow-y: auto; padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.7);">
+      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1e293b; padding-bottom: 10px; margin-bottom: 14px;">
+        <h3 style="margin: 0; color: #38bdf8; font-size: 18px;">📖 BUKU PANDUAN KONTROL KOTA MERDEKA 3D</h3>
+        <button id="btnCloseGuide" style="background: #ef4444; color: #fff; border: none; border-radius: 6px; padding: 5px 10px; font-weight: bold; cursor: pointer;">✕ TUTUP</button>
+      </div>
+
+      <div style="display: grid; gap: 12px; font-size: 13px; line-height: 1.55;">
+        <div style="background: #1e293b; padding: 10px 12px; border-radius: 8px;">
+          <div style="color: #facc15; font-weight: bold; margin-bottom: 4px;">🏃 GERAKAN KARAKTER</div>
+          <div>• <b>W / A / S / D</b> atau <b>Panah</b> : Jalan Maju, Kiri, Mundur, Kanan</div>
+          <div>• <b>Shift (Tahan)</b> : Lari Cepat (Sprint)</div>
+          <div>• <b>Spasi</b> : Lompat</div>
+        </div>
+
+        <div style="background: #1e293b; padding: 10px 12px; border-radius: 8px;">
+          <div style="color: #4ade80; font-weight: bold; margin-bottom: 4px;">🚗 KENDARAAN (MOBIL & MOTOR)</div>
+          <div>• <b>F</b> atau <b>Enter</b> : Naik / Turun Kendaraan</div>
+          <div>• <b>W / S</b> : Gas Maju & Rem / Mundur</div>
+          <div>• <b>A / D</b> : Belok Kiri & Kanan</div>
+          <div>• <b>E</b> (di lingkaran SPBU) : Isi Bensin Kendaraan</div>
+        </div>
+
+        <div style="background: #1e293b; padding: 10px 12px; border-radius: 8px;">
+          <div style="color: #f87171; font-weight: bold; margin-bottom: 4px;">🔫 SENJATA & PERTEMPURAN</div>
+          <div>• <b>Klik Kiri Mouse</b> : Tembak / Pukul</div>
+          <div>• <b>1 - 5</b> / <b>Q</b> / <b>Scroll Mouse</b> : Ganti Senjata (Tangan, Pistol, Shotgun, SMG, Rifle)</div>
+          <div>• <b>R</b> : Isi Ulang Peluru (Reload)</div>
+        </div>
+
+        <div style="background: #1e293b; padding: 10px 12px; border-radius: 8px;">
+          <div style="color: #c084fc; font-weight: bold; margin-bottom: 4px;">🎯 MISI SNIPER & MARKAS PENGINTAI (X:35, Z:-20)</div>
+          <div>• <b>E</b> (di dalam Gedung Markas Lantai 2) : Akses <b>Laptop Intelijen</b>, ambil <b>Sniper Rifle</b> di rak, atau pakai <b>Kotak P3K</b></div>
+          <div>• <b>M</b> : Mulai Kontrak Misi Sniper</div>
+          <div>• <b>Klik Kanan</b> atau <b>Z</b> : Buka / Tutup Teropong Sniper (Zoom 4x)</div>
+          <div>• <b>Shift</b> (saat meneropong) : Tahan Napas agar bidikan diam stabil</div>
+        </div>
+
+        <div style="background: #1e293b; padding: 10px 12px; border-radius: 8px;">
+          <div style="color: #38bdf8; font-weight: bold; margin-bottom: 4px;">🏪 TOKO, LAYANAN & SISTEM</div>
+          <div>• <b>B</b> (di zona Bengkel, Toko Senjata, Butik, Gym, Black Market) : Buka Menu Layanan</div>
+          <div>• <b>P</b> : Pause / Lanjutkan Permainan</div>
+          <div>• <b>H</b> : Buka / Tutup Buku Panduan ini</div>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(guideModal);
+
+  // 5. LOGIKA STATUS PAUSE & NAVIGASI MENU
+  window.isGamePaused = true; // Mulai dalam keadaan di Main Menu
+
+  function setPaused(state) {
+    window.isGamePaused = state;
+    pauseOverlay.style.display = state && mainMenu.style.display === 'none' ? 'flex' : 'none';
+  }
+
+  document.getElementById('btnStartMainGame').onclick = () => {
+    mainMenu.style.display = 'none';
+    setPaused(false);
+  };
+
+  document.getElementById('btnPauseGame').onclick = () => {
+    if (mainMenu.style.display !== 'none') return;
+    setPaused(!window.isGamePaused);
+  };
+
+  document.getElementById('btnResumeGame').onclick = () => setPaused(false);
+
+  document.getElementById('btnBackToMainMenu').onclick = () => {
+    pauseOverlay.style.display = 'none';
+    guideModal.style.display = 'none';
+    mainMenu.style.display = 'flex';
+    window.isGamePaused = true;
+  };
+
+  function toggleGuide(force) {
+    const show = typeof force === 'boolean' ? force : guideModal.style.display === 'none';
+    guideModal.style.display = show ? 'flex' : 'none';
+  }
+
+  document.getElementById('btnOpenGuideFromMenu').onclick = () => toggleGuide(true);
+  document.getElementById('btnGuideQuick').onclick = () => {
+    if (mainMenu.style.display === 'none') setPaused(true);
+    toggleGuide(true);
+  };
+  document.getElementById('btnGuideFromPause').onclick = () => toggleGuide(true);
+  document.getElementById('btnCloseGuide').onclick = () => toggleGuide(false);
+
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if (k === 'p' && mainMenu.style.display === 'none') {
+      if (guideModal.style.display !== 'none') {
+        toggleGuide(false);
+      } else {
+        setPaused(!window.isGamePaused);
+      }
+    } else if (k === 'h') {
+      if (guideModal.style.display === 'none') {
+        if (mainMenu.style.display === 'none') setPaused(true);
+        toggleGuide(true);
+      } else {
+        toggleGuide(false);
+      }
+    }
+  });
+})();
 })();
