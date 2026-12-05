@@ -1,112 +1,107 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Kota Merdeka 3D - Definitive Edition</title>
-  <link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Kota Merdeka 3D - Open World Sandbox</title>
+  <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div id="hud">
-    <div class="top-right">
-      <div class="weapon-hud" id="weapon-hud">
-        <span id="weapon-icon">🔫</span>
-        <div>
-          <div id="weapon-name">PISTOL</div>
-          <div id="ammo-count">∞</div>
-        </div>
-      </div>
-      <div class="stat-box money">Rp <span id="money">500.000</span></div>
-      <div class="bars">
-        <div class="bar-wrap"><div id="health-bar" class="bar health"></div></div>
-        <div class="bar-wrap"><div id="armor-bar" class="bar armor"></div></div>
-        <div class="bar-wrap"><div id="stamina-bar" class="bar stamina"></div></div>
-      </div>
-      <div class="stat-box wanted" id="wanted">☆☆☆☆☆</div>
-      <div class="stat-box time-box" id="clock">16:30</div>
-    </div>
-
-    <div class="mission-box" id="mission-text">Memuat misi...</div>
-
-    <div class="bottom-row">
-      <div class="radar-container" id="radar-wrap" title="Tekan M untuk Peta Besar">
-        <canvas id="radar" width="150" height="150"></canvas>
-      </div>
-
-      <div class="controls-hint">
-        <b>WASD</b>: Gerak | <b>SHIFT</b>: Lari/Nitro | <b>SPASI</b>: Lompat/Drift | <b>F</b>: Naik Kendaraan | <b>B</b>: Toko/Bengkel/Masuk Gedung | <b>M</b>: Peta | <b>ESC</b>: Pause
-      </div>
-
-      <div class="right-widgets">
-        <button id="action-zone-btn" class="zone-btn">AKSI [B]</button>
-        <div id="radio-box" class="widget-pill">RADIO [Q]: OFF</div>
-        <div id="speedo-box" class="widget-pill speedo">0 KM/H</div>
-      </div>
-    </div>
-  </div>
-
-  <!-- KONTROL LAYAR SENTUH (MOBILE) -->
-  <div id="mobile-controls">
-    <div class="dpad">
-      <button data-key="KeyW">▲</button>
-      <div>
-        <button data-key="KeyA">◀</button>
-        <button data-key="KeyS">▼</button>
-        <button data-key="KeyD">▶</button>
-      </div>
-    </div>
-    <div class="mobile-actions">
-      <button id="m-shoot">TEMBAK</button>
-      <button id="m-car">NAIK [F]</button>
-      <button id="m-jump">LOMPAT</button>
-      <button id="m-map">PETA [M]</button>
-    </div>
-  </div>
-
-  <!-- PETA BESAR (TOMBOL M) -->
-  <div id="fullmap-modal" class="modal-overlay">
-    <div class="modal-card map-card">
-      <h2>PETA KOTA MERDEKA</h2>
-      <p>Klik di mana saja pada peta untuk menaruh Waypoint GPS (Kuning) • Tekan <b>M</b> untuk tutup</p>
-      <canvas id="fullmap-canvas" width="440" height="440"></canvas>
-      <div class="map-legend">
-        <span>⚪ Kamu</span>
-        <span>🔵 Misi</span>
-        <span>🟡 Waypoint</span>
-        <span>🟣 Bengkel</span>
-        <span>🟠 Senjata</span>
-        <span>🟢 Safehouse/Resto</span>
-      </div>
-    </div>
-  </div>
-
-  <!-- MENU PAUSE & PENGATURAN GRAFIK (TOMBOL ESC) -->
-  <div id="pause-modal" class="modal-overlay">
-    <div class="modal-card">
-      <h2>GAME DIJEDA (PAUSE)</h2>
-      <label>Kualitas Grafik & Bayangan:
-        <select id="gfx-quality">
-          <option value="high" selected>Tinggi (Bayangan HD)</option>
-          <option value="low">Ringan (FPS Maksimal)</option>
-        </select>
-      </label>
-      <label>Sensitivitas Kamera:
-        <input type="range" id="cam-sens" min="1" max="8" value="3">
-      </label>
-      <button id="resume-btn" class="primary-btn">Lanjutkan Bermain</button>
-      <button id="reset-pos-btn" class="secondary-btn">Reset Posisi Karakter</button>
-    </div>
-  </div>
-
-  <div id="crosshair">+</div>
-  <div id="wasted-screen">
-    <h1>WASTED</h1>
-    <p>Biaya Rumah Sakit: -Rp 100.000</p>
-    <button id="respawn-btn" class="primary-btn">Lanjut Bermain</button>
-  </div>
-
+  <!-- Kanvas Utama 3D -->
   <canvas id="game-canvas"></canvas>
 
+  <!-- Crosshair Tengah Layar -->
+  <div id="crosshair">+</div>
+
+  <!-- HUD Kiri Atas: Radar Minimap & Info Misi -->
+  <div id="hud-top-left">
+    <div id="radar-wrap" title="Klik untuk buka Peta Besar [M]">
+      <canvas id="radar" width="150" height="150"></canvas>
+      <div class="radar-label">PETA [M]</div>
+    </div>
+    <div id="mission-box">
+      <div id="mission-text">Memuat misi...</div>
+    </div>
+  </div>
+
+  <!-- HUD Kanan Atas: Jam, Wanted, Uang, Bar Status & Senjata -->
+  <div id="hud-top-right">
+    <div class="top-row">
+      <span id="clock">16:30</span>
+      <span id="wanted">☆☆☆☆☆</span>
+    </div>
+    <div id="money-wrap">Rp <span id="money">1.000.000</span></div>
+
+    <div class="bars-group">
+      <div class="bar-row">
+        <span>HP</span>
+        <div class="bar-bg"><div id="health-bar" class="bar-fill hp"></div></div>
+      </div>
+      <div class="bar-row">
+        <span>ARMOR</span>
+        <div class="bar-bg"><div id="armor-bar" class="bar-fill armor"></div></div>
+      </div>
+      <div class="bar-row">
+        <span>STAMINA</span>
+        <div class="bar-bg"><div id="stamina-bar" class="bar-fill stamina"></div></div>
+      </div>
+    </div>
+
+    <div id="weapon-box">
+      <span id="weapon-icon">🔫</span>
+      <div>
+        <div id="weapon-name">PISTOL 9MM</div>
+        <div id="ammo-count">∞</div>
+      </div>
+    </div>
+
+    <div id="radio-box">RADIO [R]: VICE SYNTHWAVE FM</div>
+  </div>
+
+  <!-- HUD Bawah: Speedometer & Tombol Zona Interaktif -->
+  <div id="speedo-box" style="display: none;">0 KM/H | FUEL 100% | HP 100%</div>
+  <button id="action-zone-btn" style="display: none;">MASUK ZONA [B]</button>
+
+  <!-- Modal Peta Besar [M] -->
+  <div id="fullmap-modal" class="modal-overlay" style="display: none;">
+    <div class="modal-card" style="border-color: #38bdf8;">
+      <h2 style="color: #38bdf8;">🗺️ PETA KOTA MERDEKA</h2>
+      <p style="font-size: 0.8rem; color: #94a3b8;">Klik di mana saja pada peta untuk memasang titik tujuan GPS</p>
+      <canvas id="fullmap-canvas" width="440" height="440"></canvas>
+      <button class="secondary-btn" onclick="closeAllModals()">Tutup Peta [M / ESC]</button>
+    </div>
+  </div>
+
+  <!-- Modal Pause & Pengaturan [ESC] -->
+  <div id="pause-modal" class="modal-overlay" style="display: none;">
+    <div class="modal-card" style="border-color: #facc15;">
+      <h2 style="color: #facc15;">⏸️ GAME DIJEDA</h2>
+      <div class="setting-row">
+        <label for="gfx-quality">Kualitas Grafis Bayangan:</label>
+        <select id="gfx-quality">
+          <option value="high" selected>Tinggi (Shadow Aktif)</option>
+          <option value="low">Ringan (Performa Tinggi)</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <label for="cam-sens">Sensitivitas Kamera:</label>
+        <input type="range" id="cam-sens" min="1" max="10" value="3" />
+      </div>
+      <button id="resume-btn" class="primary-btn">▶ Lanjutkan Bermain</button>
+      <button id="reset-pos-btn" class="secondary-btn">📍 Reset Posisi ke Tengah Kota</button>
+    </div>
+  </div>
+
+  <!-- Layar Wasted saat HP Habis -->
+  <div id="wasted-screen" class="modal-overlay" style="display: none; background: rgba(69, 10, 10, 0.88);">
+    <div class="modal-card" style="border-color: #ef4444;">
+      <h1 style="color: #ef4444; font-size: 2.6rem; margin: 0 0 8px; letter-spacing: 3px;">WASTED</h1>
+      <p style="color: #fca5a5; margin-bottom: 18px;">Kamu dirawat di Rumah Sakit Kota (-Rp 100.000 biaya perawatan).</p>
+      <button id="respawn-btn" class="primary-btn" style="background: #ef4444;">🏥 Keluar Rumah Sakit</button>
+    </div>
+  </div>
+
+  <!-- Three.js Engine & Script Utama -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="game.js"></script>
 </body>
