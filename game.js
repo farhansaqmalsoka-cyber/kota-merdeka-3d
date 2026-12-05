@@ -1,5 +1,5 @@
 // ============================================================================
-// KOTA MERDEKA 3D - COMPLETE 100-FEATURE OPEN WORLD ENGINE (ALL-IN-ONE)
+// KOTA MERDEKA 3D - COMPLETE ALL-IN-ONE ENGINE + CINEMATIC MAIN MENU
 // ============================================================================
 
 // === 1. PROCEDURAL AUDIO ENGINE (RADIO FM, WEATHER, TURBO, BACKFIRE, TELOLET) ===
@@ -92,7 +92,7 @@ function startRadioStation(idx) {
 }
 
 function updateEngineSound(vehicle) {
-  if (!vehicle || state.dead || state.paused || state.photoMode) {
+  if (!vehicle || state.dead || state.paused || state.photoMode || state.menuOpen) {
     if (engineGain) engineGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.08);
     return;
   }
@@ -231,7 +231,7 @@ const ground = new THREE.Mesh(
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
 scene.add(ground);
 
-// River Splitting City (X around 165) & Suspension Bridge
+// River Splitting City & Suspension Bridge
 const riverMesh = new THREE.Mesh(
   new THREE.PlaneGeometry(24, 820),
   new THREE.MeshPhysicalMaterial({ color: 0x0369a1, roughness: 0.12, metalness: 0.65, clearcoat: 1 })
@@ -248,7 +248,7 @@ scene.add(riverMesh);
   scene.add(bridge, towerL, towerR);
 });
 
-// South Beach & Ocean (Z > 385)
+// South Beach & Ocean
 const beach = new THREE.Mesh(new THREE.PlaneGeometry(1100, 95), new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.9 }));
 beach.rotation.x = -Math.PI / 2; beach.position.set(0, -0.05, 430);
 scene.add(beach);
@@ -260,7 +260,7 @@ const ocean = new THREE.Mesh(
 ocean.rotation.x = -Math.PI / 2; ocean.position.set(0, -0.35, 760);
 scene.add(ocean);
 
-// East Airport Runway (X > 410)
+// East Airport Runway
 const runway = new THREE.Mesh(new THREE.BoxGeometry(36, 0.15, 320), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 }));
 runway.position.set(445, 0.05, 0); runway.receiveShadow = true;
 scene.add(runway);
@@ -270,7 +270,7 @@ for (let rz = -140; rz <= 140; rz += 24) {
   scene.add(stripe);
 }
 
-// North Mountain & Tunnel (Z < -390)
+// North Mountain & Tunnel
 const mtnMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.9 });
 const mtnLeft = new THREE.Mesh(new THREE.ConeGeometry(75, 95, 7), mtnMat); mtnLeft.position.set(-65, 45, -455);
 const mtnRight = new THREE.Mesh(new THREE.ConeGeometry(80, 105, 7), mtnMat); mtnRight.position.set(65, 50, -455);
@@ -278,7 +278,7 @@ const tunnelArch = new THREE.Mesh(new THREE.BoxGeometry(32, 16, 65), new THREE.M
 tunnelArch.position.set(0, 16, -455);
 scene.add(mtnLeft, mtnRight, tunnelArch);
 
-// West Container Port (X < -410)
+// West Container Port
 const portPad = new THREE.Mesh(new THREE.BoxGeometry(90, 0.2, 260), new THREE.MeshStandardMaterial({ color: 0x334155 }));
 portPad.position.set(-440, 0.05, 0);
 scene.add(portPad);
@@ -347,7 +347,6 @@ const fountainPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.9, 2.6, 
 fountainPillar.position.set(-22, 1.5, 22);
 scene.add(fountainBase, fountainWater, fountainPillar);
 
-// Park Pigeons that fly away when approached
 const pigeons = [];
 for (let i = 0; i < 12; i++) {
   const bird = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.42, 5), new THREE.MeshStandardMaterial({ color: 0xcbd5e1 }));
@@ -421,7 +420,6 @@ function createStreetLight(x, z, rotY = 0) {
   const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 1.8), poleMat); arm.position.set(0, 6.1, 0.8);
   const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
   const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 0.55), bulbMat); bulb.position.set(0, 6.02, 1.5);
-  // Overhead Power Wire connecting blocks
   const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 55, 4), new THREE.MeshBasicMaterial({ color: 0x090d16 }));
   wire.rotation.x = Math.PI / 2; wire.position.set(0, 5.8, 27.5);
   g.add(pole, arm, bulb, wire); g.position.set(x, 0, z); g.rotation.y = rotY;
@@ -460,7 +458,7 @@ function createStreetProp(type, x, z) {
 for (let gx = -5; gx <= 5; gx++) {
   for (let gz = -5; gz <= 5; gz++) {
     const cx = gx * 55, cz = gz * 55;
-    if (Math.abs(cx - 165) < 16) continue; // Keep river clear
+    if (Math.abs(cx - 165) < 16) continue;
     createPalm(cx - 18, cz + 18);
     if ((gx + gz) % 2 === 0) createLushTree(cx + 18, cz - 18);
     createStreetLight(cx + 16.5, cz - 16.5, 0);
@@ -489,7 +487,7 @@ for (let gx = -5; gx <= 5; gx++) {
   }
 }
 
-// === 6. INTERACTIVE ZONES (INCLUDING BLACK MARKET & GYM/MINI-GAME) ===
+// === 6. INTERACTIVE ZONES ===
 function createZone(x, z, colorHex, title) {
   const g = new THREE.Group();
   const ring = new THREE.Mesh(new THREE.RingGeometry(2.8, 3.6, 36), new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide }));
@@ -617,7 +615,6 @@ function createHumanCharacter(shirtColor, pantsColor = 0x1e293b, options = {}) {
   gun.position.set(0, -0.36, -0.12);
   rArm.lo.add(gun);
 
-  // Parachute Canopy
   const parachute = new THREE.Mesh(
     new THREE.SphereGeometry(2.2, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
     new THREE.MeshStandardMaterial({ color: 0xf97316, side: THREE.DoubleSide })
@@ -666,7 +663,7 @@ const navArrow = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.7, 4), new THREE.
 navArrow.rotation.x = Math.PI / 2;
 scene.add(navArrow);
 
-// === 8. ALL VEHICLES: SUPERCAR, SPORT BIKE, HELI, BOAT, PLANE, TOW TRUCK, CONTAINER TRUCK, FIRETRUCK, SWAT ===
+// === 8. ALL VEHICLES ===
 const vehicles = [];
 function createVehicle(type, color, x, z) {
   const v = new THREE.Group();
@@ -849,7 +846,6 @@ for (let i = 0; i < 24; i++) {
   scene.add(n); npcs.push(n);
 }
 
-// Stray Cats/Dogs in alleys
 const strays = [];
 for (let i = 0; i < 6; i++) {
   const pet = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.58), new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? 0xd97706 : 0x334155 }));
@@ -921,7 +917,7 @@ let state = {
   money: 1000000, health: 100, armor: 100, stamina: 100, hunger: 100, muscle: 1, wanted: 0,
   activeVehicle: null, vy: 0, grounded: true,
   engineLevel: 1, hasNitro: false, hasArmorCar: false, weapon: 'pistol', ammo: Infinity,
-  waypoint: null, paused: false, mapOpen: false, menuOpen: false, photoMode: false,
+  waypoint: null, paused: false, mapOpen: false, menuOpen: true, photoMode: false,
   camYaw: 0, camPitch: 0.2, camMode: 0, camSens: 0.003, shake: 0,
   driftScore: 0, wantedCooldown: 0, atmCooldown: 0, meleeStep: 0,
   walkCycle: 0, idleCycle: 0, footstepTick: 0, gameTime: 16.5, dead: false, radioIdx: 0, audioStarted: false,
@@ -948,7 +944,7 @@ function updateHUD() {
   document.getElementById('ammo-count').textContent = state.ammo === Infinity ? '∞' : `${state.ammo} PELURU`;
 }
 
-// === 12. MODALS: PHONE, SHOPS, BLACK MARKET, GYM, LEADERBOARD ===
+// === 12. MODALS: PHONE, SHOPS, BLACK MARKET, GYM ===
 const shopOverlay = document.createElement('div');
 shopOverlay.className = 'modal-overlay';
 document.body.appendChild(shopOverlay);
@@ -1143,7 +1139,7 @@ const fmCtx = fullMapCanvas.getContext('2d');
 function renderFullMap() {
   fmCtx.fillStyle = '#090d16'; fmCtx.fillRect(0, 0, 440, 440);
   fmCtx.fillStyle = '#0369a1'; fmCtx.fillRect(0, 395, 440, 45);
-  fmCtx.fillRect(285, 0, 10, 440); // River
+  fmCtx.fillRect(285, 0, 10, 440);
   fmCtx.fillStyle = '#334155'; fmCtx.fillRect(405, 130, 20, 180);
   fmCtx.strokeStyle = '#1e293b';
   for (let i = 0; i <= 440; i += 32) {
@@ -1167,6 +1163,7 @@ fullMapCanvas.addEventListener('click', (e) => {
   renderFullMap();
 });
 document.getElementById('radar-wrap').addEventListener('click', () => {
+  if (document.getElementById('main-menu-screen')) return;
   state.mapOpen = true; document.exitPointerLock(); document.getElementById('fullmap-modal').style.display = 'flex'; renderFullMap();
 });
 document.getElementById('gfx-quality').addEventListener('change', (e) => (renderer.shadowMap.enabled = e.target.value === 'high'));
@@ -1228,7 +1225,6 @@ function shoot() {
   lastShot = Date.now();
   player.rotation.y = state.camYaw;
 
-  // Melee Fist Combo
   if (state.weapon === 'fist') {
     state.meleeStep = (state.meleeStep + 1) % 3;
     playTone(150 + state.meleeStep * 40, 'triangle', 0.12, 0.12, 60);
@@ -1272,7 +1268,7 @@ function toggleVehicle() {
   if (state.activeVehicle) {
     player.visible = true;
     player.position.copy(state.activeVehicle.position).add(new THREE.Vector3(2.8, 0, 0));
-    if (player.position.y > 10) player.userData.parachute.visible = true; // Auto-deploy parachute when jumping out mid-air
+    if (player.position.y > 10) player.userData.parachute.visible = true;
     state.camYaw = state.activeVehicle.userData.heading;
     state.activeVehicle = null;
     playTone(180, 'sine', 0.15, 0.08);
@@ -1291,6 +1287,7 @@ function toggleVehicle() {
 }
 
 window.addEventListener('keydown', (e) => {
+  if (document.getElementById('main-menu-screen')) return;
   if (!state.audioStarted) { state.audioStarted = true; startRadioStation(0); }
   keys[e.code] = true;
   if (e.code === 'Escape') {
@@ -1363,6 +1360,7 @@ window.addEventListener('mousemove', (e) => {
   }
 });
 canvas.addEventListener('mousedown', (e) => {
+  if (document.getElementById('main-menu-screen')) return;
   if (!state.audioStarted) { state.audioStarted = true; startRadioStation(0); }
   if (state.menuOpen || state.mapOpen || state.paused) return;
   if (document.pointerLockElement !== canvas) { canvas.requestPointerLock(); return; }
@@ -1417,19 +1415,16 @@ setInterval(() => {
   tickSec++;
   if (state.atmCooldown > 0) state.atmCooldown--;
 
-  // Hunger System
   state.hunger = Math.max(0, state.hunger - 0.35);
   if (state.hunger <= 0 && tickSec % 3 === 0) {
     state.health = Math.max(10, state.health - 1); updateHUD();
   }
 
-  // Rotate Digital Billboard Ads every 6s
   if (tickSec % 6 === 0) {
     adIdx++;
     digitalBillboards.forEach((mat, i) => (mat.map = adTextures[(adIdx + i) % adTextures.length]));
   }
 
-  // Dynamic Stock Market & Passive Business Income
   state.stockPrice = Math.max(4000, Math.round(state.stockPrice + (Math.random() - 0.48) * 900));
   if (tickSec % 15 === 0 && state.businesses > 0) {
     const income = state.businesses * 25000;
@@ -1437,7 +1432,6 @@ setInterval(() => {
     showBanner(`PROFIT PROPERTI +Rp ${income.toLocaleString('id-ID')}`, '#4ade80');
   }
 
-  // Traffic Light Cycle every 8s
   if (tickSec % 8 === 0) {
     state.trafficGreen = !state.trafficGreen;
     trafficLights.forEach(tl => {
@@ -1463,9 +1457,18 @@ setInterval(() => {
 let etleCooldown = 0;
 function animate() {
   requestAnimationFrame(animate);
+
+  // Live Cinematic Orbit Camera while on Main Menu
+  if (document.getElementById('main-menu-screen')) {
+    const t = Date.now() * 0.00035;
+    camera.position.set(Math.sin(t) * 28, 13, Math.cos(t) * 28);
+    camera.lookAt(0, 2, 0);
+    renderer.render(scene, camera);
+    return;
+  }
+
   if (state.dead || state.paused || state.menuOpen || state.mapOpen) return;
 
-  // Photo Mode Free Camera
   if (state.photoMode) {
     if (keys['KeyW']) { camera.position.x -= Math.sin(state.camYaw) * 0.4; camera.position.z -= Math.cos(state.camYaw) * 0.4; }
     if (keys['KeyS']) { camera.position.x += Math.sin(state.camYaw) * 0.4; camera.position.z += Math.cos(state.camYaw) * 0.4; }
@@ -1481,7 +1484,6 @@ function animate() {
 
   updateEngineSound(state.activeVehicle);
 
-  // Day/Night, Weather & Lightning
   state.gameTime = (state.gameTime + 0.001) % 24;
   const hrs = Math.floor(state.gameTime), mins = Math.floor((state.gameTime % 1) * 60);
   document.getElementById('clock').textContent = `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
@@ -1514,7 +1516,6 @@ function animate() {
     }
   }
 
-  // Park Pigeons scatter when player nears
   pigeons.forEach(b => {
     if (!b.userData.flying && b.position.distanceTo(activePos) < 8) {
       b.userData.flying = true; b.userData.vy = 0.14 + Math.random() * 0.08;
@@ -1525,7 +1526,6 @@ function animate() {
     }
   });
 
-  // Ocean waves & Clouds
   ocean.position.y = -0.35 + Math.sin(Date.now() * 0.002) * 0.12;
   clouds.forEach(c => { c.position.x += 0.035; if (c.position.x > 420) c.position.x = -420; });
   const wind = Math.sin(Date.now() * 0.002) * (stormy ? 0.12 : 0.05);
@@ -1538,7 +1538,6 @@ function animate() {
   targetRing.rotation.z += 0.04;
   const speedo = document.getElementById('speedo-box');
 
-  // Traffic AI obeying red lights (or illegal street racing at 22:00!)
   const illegalRaceTime = hrs === 22 || hrs === 23;
   trafficCars.forEach(tc => {
     if (state.activeVehicle === tc) return;
@@ -1564,7 +1563,6 @@ function animate() {
     const boost = hasFuel ? (state.engineLevel - 1) * 0.2 + (nitroOn ? 0.45 : 0) : 0;
     const maxSpd = hasFuel ? (ud.type === 'plane' ? 1.85 : ud.type === 'bike' ? 1.28 : 1.15) + boost : 0.25;
 
-    // ETLE Red-Light Camera Fine
     if (!state.trafficGreen && Math.abs(ud.speed) > 0.55 && etleCooldown <= 0 && trafficLights.some(tl => tl.pos.distanceTo(v.position) < 9)) {
       etleCooldown = 300;
       state.money = Math.max(0, state.money - 25000); updateHUD();
@@ -1574,7 +1572,7 @@ function animate() {
     if (keys['KeyW']) {
       ud.speed = Math.min(ud.speed + 0.036, maxSpd); ud.fuel = Math.max(0, ud.fuel - 0.015);
       ud.dirt = Math.min(100, ud.dirt + 0.02);
-      if (ud.dirt > 60) ud.paintMat.color.lerp(new THREE.Color(0x57534e), 0.005); // Dust builds up over time
+      if (ud.dirt > 60) ud.paintMat.color.lerp(new THREE.Color(0x57534e), 0.005);
       wasAccelerating = true;
     } else {
       if (wasAccelerating && state.engineLevel > 1 && ud.speed > 0.65) {
@@ -1671,7 +1669,6 @@ function animate() {
       v.position.copy(resolved);
     }
 
-    // Tow Truck pulling hooked car
     if (ud.type === 'tow' && ud.towedCar) {
       const targetPos = v.position.clone().add(new THREE.Vector3(Math.sin(ud.heading) * 6.5, 0, Math.cos(ud.heading) * 6.5));
       ud.towedCar.position.lerp(targetPos, 0.2);
@@ -1759,7 +1756,6 @@ function animate() {
     updateHUD();
   }
 
-  // Recruited Gang Allies follow & shoot enemies
   gangAllies.forEach((ally, idx) => {
     ally.visible = !state.activeVehicle;
     if (state.activeVehicle) {
@@ -1779,7 +1775,6 @@ function animate() {
     });
   });
 
-  // Firetruck sprays water on damaged/smoking cars
   if (fireTargetPos) {
     const toFire = fireTargetPos.clone().sub(fireTruck.position);
     if (toFire.length() > 7) {
@@ -1790,7 +1785,6 @@ function animate() {
     }
   }
 
-  // Stray Animals & Pedestrians + Pickpockets
   strays.forEach(pet => {
     pet.position.x += Math.sin(pet.userData.angle) * 0.05; pet.position.z += Math.cos(pet.userData.angle) * 0.05;
     pet.rotation.y = pet.userData.angle;
@@ -1900,7 +1894,6 @@ function animate() {
   else if (atmLocations.some(a => activePos.distanceTo(a) < 5)) { btn.style.display = 'block'; btn.textContent = 'TARIK ATM [B]'; }
   else btn.style.display = 'none';
 
-  // Police + SWAT Pursuit
   if (state.wanted > 0) {
     const chasers = state.wanted >= 3 ? [policeCar, swatTruck] : [policeCar];
     chasers.forEach((ch, idx) => {
@@ -1975,3 +1968,121 @@ window.addEventListener('resize', () => {
 
 updateHUD();
 animate();
+
+// === 18. CINEMATIC MAIN MENU (START SCREEN OVERLAY) ===
+(function initMainMenu() {
+  state.menuOpen = true;
+  document.exitPointerLock();
+
+  const savedData = localStorage.getItem('km3d_save');
+  let selectedShirt = 0x0284c7;
+  let selectedStarter = 'car';
+
+  const menuScreen = document.createElement('div');
+  menuScreen.id = 'main-menu-screen';
+  menuScreen.style.cssText = `
+    position: fixed; inset: 0; z-index: 100;
+    background: radial-gradient(circle at center, rgba(15,23,42,0.45) 0%, rgba(2,6,23,0.9) 100%);
+    backdrop-filter: blur(5px);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-family: system-ui, -apple-system, sans-serif; color: #f8fafc; text-align: center; padding: 20px;
+  `;
+
+  menuScreen.innerHTML = `
+    <div style="max-width: 440px; width: 100%; background: rgba(15,23,42,0.88); border: 2px solid #38bdf8; border-radius: 20px; padding: 28px 24px; box-shadow: 0 20px 50px rgba(0,0,0,0.8);">
+      <div style="font-size: 0.78rem; letter-spacing: 3px; color: #38bdf8; font-weight: 800; margin-bottom: 6px;">OPEN WORLD 3D SANDBOX</div>
+      <h1 style="margin: 0 0 8px; font-size: 2.1rem; font-weight: 900; letter-spacing: 1px; background: linear-gradient(90deg, #facc15, #f97316); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">
+        KOTA MERDEKA 3D
+      </h1>
+      <p style="margin: 0 0 20px; font-size: 0.85rem; color: #94a3b8;">Jelajahi kota, selesaikan misi, balapan liar, atau bangun kerajaan bisnismu.</p>
+
+      <div style="text-align: left; margin-bottom: 14px;">
+        <label style="font-size: 0.78rem; color: #cbd5e1; font-weight: 700;">PILIH WARNA OUTFIT AWAL:</label>
+        <div style="display: flex; gap: 8px; margin-top: 6px;">
+          <button type="button" class="mm-outfit" data-col="0x0284c7" style="flex:1; padding:8px; border-radius:10px; border:2px solid #facc15; background:#0284c7; color:#fff; font-weight:700; cursor:pointer;">Biru</button>
+          <button type="button" class="mm-outfit" data-col="0xdc2626" style="flex:1; padding:8px; border-radius:10px; border:2px solid transparent; background:#dc2626; color:#fff; font-weight:700; cursor:pointer;">Merah</button>
+          <button type="button" class="mm-outfit" data-col="0x111827" style="flex:1; padding:8px; border-radius:10px; border:2px solid transparent; background:#111827; color:#fff; font-weight:700; cursor:pointer;">Hitam</button>
+        </div>
+      </div>
+
+      <div style="text-align: left; margin-bottom: 20px;">
+        <label style="font-size: 0.78rem; color: #cbd5e1; font-weight: 700;">KENDARAAN STARTER:</label>
+        <div style="display: flex; gap: 8px; margin-top: 6px;">
+          <button type="button" class="mm-veh" data-veh="car" style="flex:1; padding:8px; border-radius:10px; border:2px solid #38bdf8; background:#1e293b; color:#fff; font-weight:700; cursor:pointer;">🏎️ Supercar</button>
+          <button type="button" class="mm-veh" data-veh="bike" style="flex:1; padding:8px; border-radius:10px; border:2px solid transparent; background:#1e293b; color:#fff; font-weight:700; cursor:pointer;">🏍️ Motor</button>
+          <button type="button" class="mm-veh" data-veh="heli" style="flex:1; padding:8px; border-radius:10px; border:2px solid transparent; background:#1e293b; color:#fff; font-weight:700; cursor:pointer;">🚁 Heli</button>
+        </div>
+      </div>
+
+      <button id="mm-start-btn" style="width:100%; padding:14px; border-radius:12px; border:none; background:linear-gradient(90deg, #22c55e, #16a34a); color:#fff; font-size:1.05rem; font-weight:900; letter-spacing:1px; cursor:pointer; margin-bottom:10px;">
+        ▶ MULAI GAME BARU
+      </button>
+
+      ${savedData ? `<button id="mm-load-btn" style="width:100%; padding:12px; border-radius:12px; border:1px solid #38bdf8; background:#0f172a; color:#38bdf8; font-size:0.95rem; font-weight:800; cursor:pointer; margin-bottom:10px;">
+        💾 LANJUTKAN SAVE GAME
+      </button>` : ''}
+
+      <button id="mm-help-btn" style="width:100%; padding:10px; border-radius:12px; border:1px solid #475569; background:transparent; color:#cbd5e1; font-size:0.85rem; font-weight:700; cursor:pointer;">
+        🎮 LIHAT KONTROL TOMBOL
+      </button>
+
+      <div id="mm-help-box" style="display:none; margin-top:12px; text-align:left; font-size:0.78rem; color:#cbd5e1; background:#090d16; padding:12px; border-radius:10px; line-height:1.6;">
+        <b>WASD</b>: Jalan / Kemudi &nbsp;|&nbsp; <b>Shift</b>: Lari / Nitro<br>
+        <b>F</b>: Naik / Turun Kendaraan &nbsp;|&nbsp; <b>Spasi</b>: Lompat / Drift / Terbang<br>
+        <b>Klik Kiri</b>: Tembak / Tinju &nbsp;|&nbsp; <b>P</b>: Buka HP iFruit<br>
+        <b>B</b>: Masuk Toko / Bengkel / ATM &nbsp;|&nbsp; <b>V</b>: Photo Mode
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(menuScreen);
+
+  menuScreen.querySelectorAll('.mm-outfit').forEach(btn => {
+    btn.addEventListener('click', () => {
+      menuScreen.querySelectorAll('.mm-outfit').forEach(b => (b.style.borderColor = 'transparent'));
+      btn.style.borderColor = '#facc15';
+      selectedShirt = Number(btn.dataset.col);
+      player.userData.shirtMat.color.setHex(selectedShirt);
+    });
+  });
+
+  menuScreen.querySelectorAll('.mm-veh').forEach(btn => {
+    btn.addEventListener('click', () => {
+      menuScreen.querySelectorAll('.mm-veh').forEach(b => (b.style.borderColor = 'transparent'));
+      btn.style.borderColor = '#38bdf8';
+      selectedStarter = btn.dataset.veh;
+    });
+  });
+
+  document.getElementById('mm-help-btn').addEventListener('click', () => {
+    const hb = document.getElementById('mm-help-box');
+    hb.style.display = hb.style.display === 'none' ? 'block' : 'none';
+  });
+
+  function launchGame(loadSave = false) {
+    if (loadSave && savedData) {
+      const parsed = JSON.parse(savedData);
+      state.money = parsed.money ?? 1000000;
+      state.engineLevel = parsed.engine ?? 1;
+      state.businesses = parsed.businesses ?? 0;
+    }
+    const starterVeh = vehicles.find(v => v.userData.type === selectedStarter);
+    if (starterVeh) {
+      starterVeh.position.set(5.5, 0, -2);
+    }
+    updateHUD();
+    menuScreen.remove();
+    state.menuOpen = false;
+    if (!state.audioStarted) {
+      state.audioStarted = true;
+      startRadioStation(0);
+    }
+    if (window.innerWidth > 768) canvas.requestPointerLock();
+    showBanner('SELAMAT DATANG DI KOTA MERDEKA!', '#facc15');
+  }
+
+  document.getElementById('mm-start-btn').addEventListener('click', () => launchGame(false));
+  if (savedData) {
+    document.getElementById('mm-load-btn').addEventListener('click', () => launchGame(true));
+  }
+})();
