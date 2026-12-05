@@ -3206,4 +3206,1481 @@ animate();
     }
   });
 })();
+  // ============================================================================
+// AUTO-TUTUP TEROPONG SNIPER SAAT TEKAN ESC / BUKA HP / PAUSE / GANTI SENJATA
+// ============================================================================
+(function fixSniperScopeExit() {
+  function forceCloseScope() {
+    const ov = document.getElementById('sniperScopeOverlay');
+    if (ov && ov.style.display !== 'none') {
+      ov.style.display = 'none';
+      if (typeof camera !== 'undefined') {
+        camera.fov = 60;
+        camera.updateProjectionMatrix();
+      }
+      if (typeof player !== 'undefined' && player && player.mesh) {
+        player.mesh.visible = true;
+      }
+    }
+  }
+
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if (k === 'escape' || k === 'x' || k === 'p' || k === 'h' || k === 'q' || (k >= '1' && k <= '5')) {
+      forceCloseScope();
+    }
+  });
+
+  // Tutup teropong otomatis jika layar HP iFruit sedang terbuka
+  setInterval(() => {
+    const bodyText = document.body.innerText || '';
+    if (bodyText.includes('Tutup HP [ESC]')) {
+      forceCloseScope();
+    }
+  }, 300);
+})();
+  // ============================================================================
+// FIX JEMBATAN: ANTI-TENGGELAM & SMOOTH NAIK-TURUN DEK JEMBATAN
+// ============================================================================
+(function fixBridgeSurfacePhysics() {
+  if (typeof scene === 'undefined') return;
+
+  const downRay = new THREE.Raycaster();
+  const downDir = new THREE.Vector3(0, -1, 0);
+  const bridgeMeshes = [];
+
+  // Kumpulkan semua objek jembatan atau jalan menanjak di kota
+  scene.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry) return;
+    const name = (obj.name || '').toLowerCase();
+    const pos = obj.position;
+    // Deteksi mesh jembatan berdasarkan nama atau posisi di atas sungai/jalan tinggi
+    if (
+      name.includes('bridge') ||
+      name.includes('jembatan') ||
+      (pos.y > 0.4 && pos.y < 12 && obj.geometry.type === 'BoxGeometry')
+    ) {
+      bridgeMeshes.push(obj);
+    }
+  });
+
+  function getGroundHeightAt(x, z, currentY) {
+    if (bridgeMeshes.length === 0) return 0;
+    downRay.set(new THREE.Vector3(x, Math.max(currentY + 4, 15), z), downDir);
+    const hits = downRay.intersectObjects(bridgeMeshes, false);
+    if (hits.length > 0) {
+      const topY = hits[0].point.y;
+      // Abaikan atap gedung tinggi (> 8m), hanya ambil dek jembatan
+      if (topY > 0.1 && topY < 7.5) return topY;
+    }
+    return 0;
+  }
+
+  function bridgeTick() {
+    // 1. Sesuaikan ketinggian kendaraan yang sedang dikendarai
+    if (typeof player !== 'undefined' && player) {
+      const v = player.vehicle || player.currentVehicle || player.inVehicle;
+      if (v && v.mesh) {
+        const targetY = getGroundHeightAt(v.mesh.position.x, v.mesh.position.z, v.mesh.position.y);
+        v.mesh.position.y += (targetY - v.mesh.position.y) * 0.45;
+      } else if (player.mesh && player.mesh.position.y < 4.2) {
+        // 2. Sesuaikan ketinggian karakter saat jalan kaki di jembatan
+        const targetY = getGroundHeightAt(player.mesh.position.x, player.mesh.position.z, player.mesh.position.y);
+        if (targetY > 0 || player.mesh.position.y > 0) {
+          player.mesh.position.y += (targetY - player.mesh.position.y) * 0.45;
+        }
+      }
+    }
+    requestAnimationFrame(bridgeTick);
+  }
+
+  requestAnimationFrame(bridgeTick);
+})();
+  // ============================================================================
+// PETA KOTA AKURAT (FULL MAP INTERAKTIF + GPS WAYPOINT + RADAR LOKASI)
+// ============================================================================
+(function initAccurateCityMap() {
+  if (typeof scene === 'undefined') return;
+
+  // 1. TOMBOL BUKA PETA KOTA DI POJOK KIRI ATAS
+  const mapBtn = document.createElement('button');
+  mapBtn.textContent = '🗺️ PETA [N]';
+  mapBtn.style.cssText = `
+    position: fixed; top: 12px; left: 215px; z-index: 10020;
+    padding: 7px 12px; font-size: 12px; font-weight: bold;
+    border: 1px solid #22c55e; border-radius: 6px;
+    background: rgba(15,23,42,0.88); color: #4ade80; cursor: pointer;
+    font-family: sans-serif;
+  `;
+  document.body.appendChild(mapBtn);
+
+  // 2. MODAL PETA KOTA LAYAR PENUH
+  const mapModal = document.createElement('div');
+  mapModal.id = 'fullCityMapModal';
+  mapModal.style.cssText = `
+    position: fixed; inset: 0; z-index: 10055;
+    background: rgba(2, 6, 23, 0.92); backdrop-filter: blur(4px);
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    font-family: sans-serif; color: #f8fafc; padding: 16px;
+  `;
+  mapModal.innerHTML = `
+    <div style="background: #0f172a; border: 2px solid #22c55e; border-radius: 12px; padding: 14px; max-width: 620px; width: 100%; box-shadow: 0 12px 32px rgba(0,0,0,0.75);">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+        <div>
+          <div style="font-size: 16px; font-weight: bold; color: #4ade80;">🗺️ PETA NAVIGASI KOTA MERDEKA 3D</div>
+          <div style="font-size: 11px; color: #94a3b8;">Klik lokasi mana saja di peta untuk memasang Penunjuk Arah GPS</div>
+        </div>
+        <div style="display: flex; gap: 6px;">
+          <button id="btnClearWaypoint" style="background: #334155; color: #f8fafc; border: none; border-radius: 6px; padding: 6px 10px; font-size: 12px; cursor: pointer;">Hapus Pin</button>
+          <button id="btnCloseCityMap" style="background: #ef4444; color: #fff; border: none; border-radius: 6px; padding: 6px 10px; font-weight: bold; font-size: 12px; cursor: pointer;">✕ TUTUP [N]</button>
+        </div>
+      </div>
+      <canvas id="accurateMapCanvas" width="560" height="560" style="width: 100%; max-width: 560px; height: auto; aspect-ratio: 1/1; background: #1e293b; border-radius: 8px; border: 1px solid #475569; cursor: crosshair; display: block; margin: 0 auto;"></canvas>
+      <div style="display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 10px; font-size: 11px; color: #cbd5e1;">
+        <span>🟢 Posisi Kamu</span>
+        <span>🟡 Pin GPS Tujuan</span>
+        <span>🔴 Rumah Sakit</span>
+        <span>🔵 Polres / SPBU</span>
+        <span>🟠 Bengkel</span>
+        <span>🟣 Toko Senjata</span>
+        <span>⭐ Pos Sniper (X:35, Z:-20)</span>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(mapModal);
+
+  const canvas = document.getElementById('accurateMapCanvas');
+  const ctx = canvas.getContext('2d');
+  const WORLD_RADIUS = 160; // Jangkauan peta -160 s/d +160
+  let gpsWaypoint = null;
+
+  // 3. KUMPULKAN DATA LOKASI & GEOMETRI JALAN DARI SCENE SECARA OTOMATIS
+  const mapPois = [
+    { name: 'POS SNIPER', x: 35, z: -20, color: '#facc15', icon: '★' },
+    { name: 'TARGET GENG', x: 40, z: -75, color: '#ef4444', icon: '☠' }
+  ];
+
+  const knownVars = [
+    { v: typeof gasStationZone !== 'undefined' ? gasStationZone : null, name: 'SPBU', color: '#38bdf8', icon: '⛽' },
+    { v: typeof hospitalZone !== 'undefined' ? hospitalZone : null, name: 'RS KOTA', color: '#f87171', icon: '✚' },
+    { v: typeof garageZone !== 'undefined' ? garageZone : null, name: 'BENGKEL', color: '#fb923c', icon: '🔧' },
+    { v: typeof gunShopZone !== 'undefined' ? gunShopZone : null, name: 'SENJATA', color: '#c084fc', icon: '🔫' },
+    { v: typeof boutiqueZone !== 'undefined' ? boutiqueZone : null, name: 'BUTIK', color: '#f472b6', icon: '👕' },
+    { v: typeof safehouseZone !== 'undefined' ? safehouseZone : null, name: 'SAFEHOUSE', color: '#60a5fa', icon: '🏠' },
+    { v: typeof gymZone !== 'undefined' ? gymZone : null, name: 'GYM', color: '#4ade80', icon: '💪' },
+    { v: typeof blackMarketZone !== 'undefined' ? blackMarketZone : null, name: 'BLACK MKT', color: '#a855f7', icon: '🕶' }
+  ];
+
+  knownVars.forEach((item) => {
+    if (item.v && item.v.position) {
+      mapPois.push({ name: item.name, x: item.v.position.x, z: item.v.position.z, color: item.color, icon: item.icon });
+    }
+  });
+
+  // Pindai jalan, sungai, jembatan, dan gedung dari scene
+  const staticBlocks = [];
+  scene.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry || !obj.geometry.parameters) return;
+    const p = obj.geometry.parameters;
+    if (!p.width || !p.depth) return;
+    const col = obj.material?.color?.getHex?.() || 0;
+    const wp = new THREE.Vector3();
+    obj.getWorldPosition(wp);
+    if (Math.abs(wp.x) > WORLD_RADIUS + 20 || Math.abs(wp.z) > WORLD_RADIUS + 20) return;
+
+    let kind = null;
+    if (col === 0x0284c7 || col === 0x0ea5e9 || col === 0x1d4ed8 || (obj.name || '').toLowerCase().includes('river')) {
+      kind = 'water';
+    } else if (p.height && p.height < 0.6 && (p.width > 12 || p.depth > 12)) {
+      kind = 'road';
+    } else if (p.height && p.height >= 4 && p.width >= 4 && p.depth >= 4) {
+      kind = 'building';
+    }
+
+    if (kind) {
+      staticBlocks.push({ x: wp.x, z: wp.z, w: p.width, d: p.depth, kind });
+    }
+  });
+
+  function worldToCanvas(wx, wz) {
+    const cx = ((wx + WORLD_RADIUS) / (WORLD_RADIUS * 2)) * canvas.width;
+    const cz = ((wz + WORLD_RADIUS) / (WORLD_RADIUS * 2)) * canvas.height;
+    return { x: cx, y: cz };
+  }
+
+  function canvasToWorld(cx, cz) {
+    const wx = (cx / canvas.width) * (WORLD_RADIUS * 2) - WORLD_RADIUS;
+    const wz = (cz / canvas.height) * (WORLD_RADIUS * 2) - WORLD_RADIUS;
+    return { x: Math.round(wx), z: Math.round(wz) };
+  }
+
+  function renderFullMap() {
+    ctx.fillStyle = '#14532d'; // Area hijau kota
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Gambar grid koordinat
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.lineWidth = 1;
+    for (let g = -150; g <= 150; g += 50) {
+      const p1 = worldToCanvas(g, -WORLD_RADIUS);
+      const p2 = worldToCanvas(g, WORLD_RADIUS);
+      ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+
+      const p3 = worldToCanvas(-WORLD_RADIUS, g);
+      const p4 = worldToCanvas(WORLD_RADIUS, g);
+      ctx.beginPath(); ctx.moveTo(p3.x, p3.y); ctx.lineTo(p4.x, p4.y); ctx.stroke();
+    }
+
+    // Gambar sungai, jalan raya, dan blok gedung
+    ['water', 'road', 'building'].forEach((layer) => {
+      staticBlocks.forEach((b) => {
+        if (b.kind !== layer) return;
+        const topLeft = worldToCanvas(b.x - b.w / 2, b.z - b.d / 2);
+        const wPx = (b.w / (WORLD_RADIUS * 2)) * canvas.width;
+        const dPx = (b.d / (WORLD_RADIUS * 2)) * canvas.height;
+        ctx.fillStyle = layer === 'water' ? '#0284c7' : layer === 'road' ? '#334155' : '#64748b';
+        ctx.fillRect(topLeft.x, topLeft.y, Math.max(2, wPx), Math.max(2, dPx));
+      });
+    });
+
+    // Gambar semua titik penting (POI) + Label Nama
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    mapPois.forEach((poi) => {
+      const pt = worldToCanvas(poi.x, poi.z);
+      ctx.fillStyle = poi.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(poi.name, pt.x, pt.y - 10);
+    });
+
+    // Gambar GPS Waypoint jika pemain sudah klik lokasi tujuan
+    if (gpsWaypoint) {
+      const wpPt = worldToCanvas(gpsWaypoint.x, gpsWaypoint.z);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(wpPt.x, wpPt.y, 11, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#facc15';
+      ctx.fillText(`TUJUAN (${gpsWaypoint.x}, ${gpsWaypoint.z})`, wpPt.x, wpPt.y + 22);
+    }
+
+    // Gambar posisi pemain & arah hadap secara real-time
+    if (typeof player !== 'undefined' && player && player.mesh) {
+      const plPt = worldToCanvas(player.mesh.position.x, player.mesh.position.z);
+      if (gpsWaypoint) {
+        const wpPt = worldToCanvas(gpsWaypoint.x, gpsWaypoint.z);
+        ctx.strokeStyle = '#facc15';
+        ctx.setLineDash([6, 4]);
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(plPt.x, plPt.y);
+        ctx.lineTo(wpPt.x, wpPt.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      ctx.save();
+      ctx.translate(plPt.x, plPt.y);
+      ctx.rotate(-player.mesh.rotation.y);
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.moveTo(0, -10);
+      ctx.lineTo(7, 8);
+      ctx.lineTo(0, 4);
+      ctx.lineTo(-7, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // 4. PENUNJUK ARAH GPS (3D BEAM DI DUNIA + KOMPAS JARAK DI LAYAR)
+  const gpsBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.6, 0.6, 40, 12),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.45 })
+  );
+  gpsBeam.visible = false;
+  scene.add(gpsBeam);
+
+  const gpsHud = document.createElement('div');
+  gpsHud.style.cssText = `
+    position: fixed; top: 48px; left: 12px; z-index: 10019;
+    background: rgba(15,23,42,0.88); border: 1px solid #facc15; color: #fef08a;
+    padding: 5px 10px; border-radius: 6px; font-family: sans-serif; font-size: 12px;
+    font-weight: bold; display: none;
+  `;
+  document.body.appendChild(gpsHud);
+
+  canvas.addEventListener('click', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const cx = (e.clientX - rect.left) * scaleX;
+    const cz = (e.clientY - rect.top) * scaleY;
+    gpsWaypoint = canvasToWorld(cx, cz);
+    gpsBeam.position.set(gpsWaypoint.x, 20, gpsWaypoint.z);
+    gpsBeam.visible = true;
+    renderFullMap();
+  });
+
+  document.getElementById('btnClearWaypoint').onclick = () => {
+    gpsWaypoint = null;
+    gpsBeam.visible = false;
+    gpsHud.style.display = 'none';
+    renderFullMap();
+  };
+
+  function toggleCityMap(force) {
+    const show = typeof force === 'boolean' ? force : mapModal.style.display === 'none';
+    mapModal.style.display = show ? 'flex' : 'none';
+    if (show) renderFullMap();
+  }
+
+  mapBtn.onclick = () => toggleCityMap();
+  document.getElementById('btnCloseCityMap').onclick = () => toggleCityMap(false);
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() === 'n') toggleCityMap();
+  });
+
+  // Update GPS jarak & status peta tiap frame
+  function mapTick() {
+    if (mapModal.style.display !== 'none') renderFullMap();
+
+    if (gpsWaypoint && typeof player !== 'undefined' && player && player.mesh) {
+      const dist = Math.round(
+        Math.hypot(gpsWaypoint.x - player.mesh.position.x, gpsWaypoint.z - player.mesh.position.z)
+      );
+      if (dist <= 4) {
+        gpsWaypoint = null;
+        gpsBeam.visible = false;
+        gpsHud.style.display = 'none';
+      } else {
+        gpsHud.style.display = 'block';
+        gpsHud.textContent = `📍 GPS TUJUAN (${gpsWaypoint.x}, ${gpsWaypoint.z}) — Jarak: ${dist}m`;
+      }
+    }
+    requestAnimationFrame(mapTick);
+  }
+  requestAnimationFrame(mapTick);
+})();
+  // ============================================================================
+// KUNCI SNIPER: HANYA AKTIF SETELAH SAMPAI TITIK MISI / LAPTOP INTELIJEN
+// ============================================================================
+(function lockSniperUntilMissionActive() {
+  let missionUnlocked = false;
+  const startSpot = new THREE.Vector3(35, 0.1, 35);
+  const laptopSpot = new THREE.Vector3(37.2, 4.65, -22.5);
+
+  // Blokir teropong & tembakan sniper jika misi belum diambil
+  window.addEventListener('mousedown', (e) => {
+    if (!missionUnlocked && typeof player !== 'undefined' && player && player.weapon === 'sniper') {
+      e.stopImmediatePropagation();
+      const ov = document.getElementById('sniperScopeOverlay');
+      if (ov) ov.style.display = 'none';
+    }
+  }, true);
+
+  window.addEventListener('keydown', (e) => {
+    if (!missionUnlocked && e.key.toLowerCase() === 'z') {
+      e.stopImmediatePropagation();
+      const ov = document.getElementById('sniperScopeOverlay');
+      if (ov) ov.style.display = 'none';
+    }
+  }, true);
+
+  setInterval(() => {
+    if (typeof player === 'undefined' || !player || !player.mesh) return;
+
+    // Buka kunci hanya jika pemain sudah menginjak titik misi kuning atau memakai Laptop Intelijen
+    if (!missionUnlocked) {
+      const atStartRing = player.mesh.position.distanceTo(startSpot) < 3.0;
+      const atLaptop = player.mesh.position.distanceTo(laptopSpot) < 2.2;
+      if (atStartRing || atLaptop) {
+        missionUnlocked = true;
+      } else if (player.weapon === 'sniper' || player.currentWeapon === 'sniper') {
+        player.weapon = 'pistol';
+        player.currentWeapon = 'pistol';
+        const ov = document.getElementById('sniperScopeOverlay');
+        if (ov) ov.style.display = 'none';
+      }
+    }
+  }, 150);
+})();
+  // ============================================================================
+// ZONA PARKIR KENDARAAN & LANDASAN HELIPAD KHUSUS (ANTI-TUMPUK DI ATAS MOBIL)
+// ============================================================================
+(function initParkingAndHelipadZones() {
+  if (typeof scene === 'undefined') return;
+
+  // 1. BUAT LANDASAN HELIPAD KHUSUS DI (X: -55, Z: -55)
+  const heliPos = new THREE.Vector3(-55, 0.08, -55);
+  const helipadGroup = new THREE.Group();
+  helipadGroup.position.copy(heliPos);
+
+  const padCanvas = document.createElement('canvas');
+  padCanvas.width = 512; padCanvas.height = 512;
+  const pCtx = padCanvas.getContext('2d');
+  pCtx.fillStyle = '#1e293b';
+  pCtx.fillRect(0, 0, 512, 512);
+  pCtx.strokeStyle = '#facc15';
+  pCtx.lineWidth = 18;
+  pCtx.beginPath();
+  pCtx.arc(256, 256, 210, 0, Math.PI * 2);
+  pCtx.stroke();
+  pCtx.fillStyle = '#facc15';
+  pCtx.font = 'bold 240px sans-serif';
+  pCtx.textAlign = 'center';
+  pCtx.textBaseline = 'middle';
+  pCtx.fillText('H', 256, 268);
+
+  const helipadMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(16, 0.16, 16),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(padCanvas) })
+  );
+  helipadGroup.add(helipadMesh);
+  scene.add(helipadGroup);
+
+  // 2. BUAT AREA PARKIR MOBIL & MOTOR BERMARKA DI (X: -25, Z: 55)
+  const parkCenter = new THREE.Vector3(-25, 0.06, 55);
+  const parkingGroup = new THREE.Group();
+  parkingGroup.position.copy(parkCenter);
+
+  const asphalt = new THREE.Mesh(
+    new THREE.BoxGeometry(24, 0.12, 14),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b })
+  );
+  parkingGroup.add(asphalt);
+
+  // 6 Slot Parkir Rapi
+  const parkingSlots = [];
+  for (let i = 0; i < 6; i++) {
+    const slotX = -10 + i * 4;
+    const line = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.15, 7.5),
+      new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+    );
+    line.position.set(slotX - 2, 0.02, 1.5);
+    parkingGroup.add(line);
+
+    parkingSlots.push(new THREE.Vector3(parkCenter.x + slotX, 0, parkCenter.z + 1.5));
+  }
+
+  // Papan Tanda Parkir
+  const signC = document.createElement('canvas');
+  signC.width = 512; signC.height = 128;
+  const sCtx = signC.getContext('2d');
+  sCtx.fillStyle = '#1d4ed8'; sCtx.fillRect(0, 0, 512, 128);
+  sCtx.strokeStyle = '#ffffff'; sCtx.lineWidth = 8; sCtx.strokeRect(6, 6, 500, 116);
+  sCtx.fillStyle = '#ffffff'; sCtx.font = 'bold 42px sans-serif'; sCtx.textAlign = 'center';
+  sCtx.fillText('AREA PARKIR KENDARAAN', 256, 76);
+  const parkSign = new THREE.Mesh(
+    new THREE.BoxGeometry(8, 1.5, 0.3),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(signC) })
+  );
+  parkSign.position.set(0, 3.2, -6.5);
+  const pole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.15, 0.15, 3.2, 8),
+    new THREE.MeshStandardMaterial({ color: 0x94a3b8 })
+  );
+  pole.position.set(0, 1.6, -6.5);
+  parkingGroup.add(parkSign, pole);
+  scene.add(parkingGroup);
+
+  // 3. RAPKAN POSISI HELIKOPTER & KENDARAAN TERPARKIR AGAR TIDAK TUMPUK
+  setTimeout(() => {
+    const allVehicles = [];
+    if (typeof vehicles !== 'undefined' && Array.isArray(vehicles)) allVehicles.push(...vehicles);
+    if (typeof cars !== 'undefined' && Array.isArray(cars)) allVehicles.push(...cars);
+
+    let slotIdx = 0;
+    let heliIdx = 0;
+
+    allVehicles.forEach((v) => {
+      if (!v || !v.mesh) return;
+      const vType = (v.type || v.name || v.kind || '').toLowerCase();
+      const isHeli = v.isHelicopter || vType.includes('heli') || vType.includes('chopper');
+
+      if (isHeli) {
+        // Pindahkan helikopter ke landasan Helipad khusus (bukan di atas mobil)
+        v.mesh.position.set(heliPos.x + heliIdx * 10, 0.2, heliPos.z);
+        v.mesh.rotation.set(0, 0, 0);
+        heliIdx++;
+      } else if (!v.isTraffic && !v.isPolice && slotIdx < parkingSlots.length) {
+        // Tata kendaraan pemain/parkir ke petak parkir masing-masing
+        const s = parkingSlots[slotIdx++];
+        v.mesh.position.set(s.x, 0, s.z);
+        v.mesh.rotation.set(0, 0, 0);
+      }
+    });
+
+    // Pastikan juga jika helikopter disimpan di variabel tersendiri (misal helicopter / heli)
+    if (typeof helicopter !== 'undefined' && helicopter && helicopter.mesh) {
+      helicopter.mesh.position.set(heliPos.x, 0.2, heliPos.z);
+    }
+  }, 500);
+
+  // 4. CEGAH HELIKOPTER MENDARAT / TERSANGKUT DI ATAS ATAP MOBIL SAAT TERBANG
+  function antiHeliStackLoop() {
+    if (typeof helicopter !== 'undefined' && helicopter && helicopter.mesh && helicopter.mesh.position.y < 2.2) {
+      const allCars = (typeof vehicles !== 'undefined' ? vehicles : []).concat(typeof cars !== 'undefined' ? cars : []);
+      allCars.forEach((c) => {
+        if (!c || !c.mesh || c === helicopter) return;
+        const dx = helicopter.mesh.position.x - c.mesh.position.x;
+        const dz = helicopter.mesh.position.z - c.mesh.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 4.5 && helicopter.mesh.position.y > 0.5) {
+          // Dorong lembut ke samping agar tidak bertengger di atas kap mobil
+          helicopter.mesh.position.x += (dx / (dist || 1)) * 0.25;
+          helicopter.mesh.position.z += (dz / (dist || 1)) * 0.25;
+        }
+      });
+    }
+    requestAnimationFrame(antiHeliStackLoop);
+  }
+  requestAnimationFrame(antiHeliStackLoop);
+})();
+  // ============================================================================
+// UPGRADE PETA V2: NAMA WILAYAH JAKARTA, GRID KOORDINAT JELAS & DAFTAR GPS
+// ============================================================================
+(function upgradeJakartaMapUI() {
+  if (typeof scene === 'undefined') return;
+
+  // Hapus modal peta lama jika ada agar diganti dengan versi Jakarta yang lebih jelas
+  const oldModal = document.getElementById('fullCityMapModal');
+  if (oldModal) oldModal.remove();
+
+  const WORLD_RADIUS = 160;
+  let gpsWaypoint = null;
+
+  // 1. PEMBAGIAN 5 WILAYAH JAKARTA DI PETA
+  const jakartaDistricts = [
+    { name: 'JAKARTA PUSAT', sub: 'Thamrin - Sudirman', x: 0, z: 0, color: 'rgba(250, 204, 21, 0.14)' },
+    { name: 'JAKARTA UTARA', sub: 'Tanjung Priok - Ancol', x: 55, z: -85, color: 'rgba(239, 68, 68, 0.14)' },
+    { name: 'JAKARTA BARAT', sub: 'Grogol - Kota Tua', x: -85, z: -65, color: 'rgba(56, 189, 248, 0.14)' },
+    { name: 'JAKARTA SELATAN', sub: 'Blok M - Kemang', x: -65, z: 85, color: 'rgba(244, 114, 182, 0.14)' },
+    { name: 'JAKARTA TIMUR', sub: 'Cawang - Pulogadung', x: 85, z: 75, color: 'rgba(74, 222, 128, 0.14)' }
+  ];
+
+  // 2. DAFTAR LOKASI PENTING LENGKAP DENGAN NAMA DAERAH JAKARTA & KOORDINAT
+  const locationsList = [
+    { name: 'Pos Sniper (Tanjung Priok)', short: 'POS SNIPER', x: 35, z: -20, color: '#facc15' },
+    { name: 'Markas Geng (Pelabuhan Utara)', short: 'TARGET GENG', x: 40, z: -75, color: '#ef4444' },
+    { name: 'Helipad (Grogol Barat)', short: 'HELIPAD [H]', x: -55, z: -55, color: '#fde047' },
+    { name: 'Parkir Utama (Blok M Selatan)', short: 'PARKIR [P]', x: -25, z: 55, color: '#60a5fa' },
+    { name: 'Titik Kabur (Kemang Selatan)', short: 'SAFE ESCAPE', x: -45, z: 45, color: '#22c55e' }
+  ];
+
+  // Ambil koordinat zona bawaan game jika tersedia
+  const extraZones = [
+    { z: typeof gasStationZone !== 'undefined' ? gasStationZone : null, name: 'SPBU Pertamina (Thamrin)', short: 'SPBU', color: '#38bdf8' },
+    { z: typeof hospitalZone !== 'undefined' ? hospitalZone : null, name: 'RSUD Pusat (Cempaka Putih)', short: 'RS KOTA', color: '#f87171' },
+    { z: typeof garageZone !== 'undefined' ? garageZone : null, name: 'Bengkel Pay & Spray (Cawang)', short: 'BENGKEL', color: '#fb923c' },
+    { z: typeof gunShopZone !== 'undefined' ? gunShopZone : null, name: 'Ammu-Nation (Senen)', short: 'SENJATA', color: '#c084fc' },
+    { z: typeof boutiqueZone !== 'undefined' ? boutiqueZone : null, name: 'Butik Fashion (Kemang)', short: 'BUTIK', color: '#f472b6' },
+    { z: typeof safehouseZone !== 'undefined' ? safehouseZone : null, name: 'Safehouse (Menteng)', short: 'SAFEHOUSE', color: '#93c5fd' },
+    { z: typeof gymZone !== 'undefined' ? gymZone : null, name: 'Gym & Billiard (Kuningan)', short: 'GYM', color: '#4ade80' },
+    { z: typeof blackMarketZone !== 'undefined' ? blackMarketZone : null, name: 'Black Market (Kota Tua)', short: 'BLACK MKT', color: '#a855f7' }
+  ];
+
+  extraZones.forEach((item) => {
+    if (item.z && item.z.position) {
+      locationsList.push({
+        name: item.name,
+        short: item.short,
+        x: Math.round(item.z.position.x),
+        z: Math.round(item.z.position.z),
+        color: item.color
+      });
+    }
+  });
+
+  function getDistrictName(x, z) {
+    let best = jakartaDistricts[0];
+    let minD = Infinity;
+    jakartaDistricts.forEach((d) => {
+      const dist = Math.hypot(x - d.x, z - d.z);
+      if (dist < minD) { minD = dist; best = d; }
+    });
+    return best.name;
+  }
+
+  // 3. MODAL PETA JAKARTA + PANEL DAFTAR LOKASI
+  const modal = document.createElement('div');
+  modal.id = 'fullCityMapModal';
+  modal.style.cssText = `
+    position: fixed; inset: 0; z-index: 10055;
+    background: rgba(2, 6, 23, 0.94); backdrop-filter: blur(5px);
+    display: none; align-items: center; justify-content: center;
+    font-family: sans-serif; color: #f8fafc; padding: 14px;
+  `;
+
+  modal.innerHTML = `
+    <div style="background: #0f172a; border: 2px solid #22c55e; border-radius: 12px; padding: 14px; max-width: 820px; width: 100%; max-height: 92vh; overflow-y: auto; box-shadow: 0 12px 35px rgba(0,0,0,0.8);">
+      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1e293b; padding-bottom: 10px; margin-bottom: 12px;">
+        <div>
+          <div style="font-size: 16px; font-weight: bold; color: #4ade80;">🗺️ PETA WILAYAH DKI JAKARTA — KOTA MERDEKA 3D</div>
+          <div id="mapPlayerCoordBar" style="font-size: 12px; color: #facc15; margin-top: 2px;">Posisi Kamu: JAKARTA PUSAT (X: 0, Z: 0)</div>
+        </div>
+        <div style="display: flex; gap: 6px;">
+          <button id="btnClearJktPin" style="background: #334155; color: #f8fafc; border: none; border-radius: 6px; padding: 6px 10px; font-size: 12px; cursor: pointer;">Hapus Pin</button>
+          <button id="btnCloseJktMap" style="background: #ef4444; color: #fff; border: none; border-radius: 6px; padding: 6px 11px; font-weight: bold; font-size: 12px; cursor: pointer;">✕ TUTUP [N]</button>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start;">
+        <canvas id="jktMapCanvas" width="520" height="520" style="width: 100%; max-width: 500px; aspect-ratio: 1/1; background: #0b1324; border-radius: 8px; border: 1px solid #475569; cursor: crosshair;"></canvas>
+
+        <div style="flex: 1; min-width: 230px; background: #1e293b; border-radius: 8px; padding: 10px; max-height: 500px; overflow-y: auto;">
+          <div style="font-size: 12px; font-weight: bold; color: #38bdf8; margin-bottom: 8px; border-bottom: 1px solid #334155; padding-bottom: 6px;">
+            📍 KLIK TUJUAN GPS CEPAT:
+          </div>
+          <div id="jktLocationButtons" style="display: flex; flex-direction: column; gap: 6px;"></div>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+
+  const canvas = document.getElementById('jktMapCanvas');
+  const ctx = canvas.getContext('2d');
+  const btnContainer = document.getElementById('jktLocationButtons');
+
+  // Pilar Cahaya GPS di Dunia 3D
+  const gpsPillar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.7, 0.7, 45, 12),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.5 })
+  );
+  gpsPillar.visible = false;
+  scene.add(gpsPillar);
+
+  const gpsBanner = document.createElement('div');
+  gpsBanner.style.cssText = `
+    position: fixed; top: 48px; left: 12px; z-index: 10021;
+    background: rgba(15,23,42,0.92); border: 1px solid #facc15; color: #fef08a;
+    padding: 6px 11px; border-radius: 6px; font-family: sans-serif; font-size: 12px;
+    font-weight: bold; display: none;
+  `;
+  document.body.appendChild(gpsBanner);
+
+  function setGpsTarget(x, z, label) {
+    gpsWaypoint = { x, z, label };
+    gpsPillar.position.set(x, 22, z);
+    gpsPillar.visible = true;
+    drawJakartaMap();
+  }
+
+  // Isi tombol lokasi cepat di samping peta
+  locationsList.forEach((loc) => {
+    const b = document.createElement('button');
+    b.style.cssText = `
+      text-align: left; background: #0f172a; border: 1px solid #334155; color: #f1f5f9;
+      padding: 7px 9px; border-radius: 6px; cursor: pointer; font-size: 12px;
+      display: flex; justify-content: space-between; align-items: center;
+    `;
+    b.innerHTML = `
+      <span><b style="color:${loc.color};">●</b> ${loc.name}</span>
+      <span style="font-family:monospace; font-size:11px; color:#94a3b8;">(${loc.x},${loc.z})</span>
+    `;
+    b.onclick = () => setGpsTarget(loc.x, loc.z, loc.name);
+    btnContainer.appendChild(b);
+  });
+
+  function worldToCanvas(wx, wz) {
+    return {
+      x: ((wx + WORLD_RADIUS) / (WORLD_RADIUS * 2)) * canvas.width,
+      y: ((wz + WORLD_RADIUS) / (WORLD_RADIUS * 2)) * canvas.height
+    };
+  }
+
+  function canvasToWorld(cx, cz) {
+    return {
+      x: Math.round((cx / canvas.width) * (WORLD_RADIUS * 2) - WORLD_RADIUS),
+      z: Math.round((cz / canvas.height) * (WORLD_RADIUS * 2) - WORLD_RADIUS)
+    };
+  }
+
+  function drawJakartaMap() {
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // 1. Gambar Zona Wilayah Jakarta
+    jakartaDistricts.forEach((d) => {
+      const pt = worldToCanvas(d.x, d.z);
+      ctx.fillStyle = d.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 105, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(d.name, pt.x, pt.y - 4);
+      ctx.font = '10px sans-serif';
+      ctx.fillText(d.sub, pt.x, pt.y + 10);
+    });
+
+    // 2. Gambar Grid Koordinat Jelas + Angka Sumbu X & Z
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '10px monospace';
+    ctx.lineWidth = 1;
+
+    for (let g = -120; g <= 120; g += 40) {
+      const pTop = worldToCanvas(g, -WORLD_RADIUS);
+      const pBot = worldToCanvas(g, WORLD_RADIUS);
+      ctx.beginPath(); ctx.moveTo(pTop.x, pTop.y); ctx.lineTo(pBot.x, pBot.y); ctx.stroke();
+      ctx.fillText(`X:${g}`, pTop.x, 12);
+
+      const pLeft = worldToCanvas(-WORLD_RADIUS, g);
+      const pRight = worldToCanvas(WORLD_RADIUS, g);
+      ctx.beginPath(); ctx.moveTo(pLeft.x, pLeft.y); ctx.lineTo(pRight.x, pRight.y); ctx.stroke();
+      ctx.fillText(`Z:${g}`, 22, pLeft.y - 3);
+    }
+
+    // 3. Gambar Titik Lokasi + Koordinat Jelas
+    locationsList.forEach((loc) => {
+      const pt = worldToCanvas(loc.x, loc.z);
+      ctx.fillStyle = loc.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#020617';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${loc.short} (${loc.x},${loc.z})`, pt.x, pt.y - 9);
+    });
+
+    // 4. Gambar Garis & Pin GPS Tujuan
+    if (gpsWaypoint) {
+      const wp = worldToCanvas(gpsWaypoint.x, gpsWaypoint.z);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(wp.x, wp.y, 11, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#facc15';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText(`PIN (${gpsWaypoint.x}, ${gpsWaypoint.z})`, wp.x, wp.y + 21);
+    }
+
+    // 5. Gambar Posisi Pemain & Update Status Wilayah
+    if (typeof player !== 'undefined' && player && player.mesh) {
+      const px = Math.round(player.mesh.position.x);
+      const pz = Math.round(player.mesh.position.z);
+      const district = getDistrictName(px, pz);
+      const bar = document.getElementById('mapPlayerCoordBar');
+      if (bar) bar.textContent = `Posisi Kamu: ${district} — Koordinat (X: ${px}, Z: ${pz})`;
+
+      const pl = worldToCanvas(px, pz);
+      if (gpsWaypoint) {
+        const wp = worldToCanvas(gpsWaypoint.x, gpsWaypoint.z);
+        ctx.strokeStyle = '#facc15';
+        ctx.setLineDash([6, 4]);
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(pl.x, pl.y); ctx.lineTo(wp.x, wp.y); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      ctx.save();
+      ctx.translate(pl.x, pl.y);
+      ctx.rotate(-player.mesh.rotation.y);
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.moveTo(0, -10); ctx.lineTo(7, 8); ctx.lineTo(0, 4); ctx.lineTo(-7, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  canvas.addEventListener('click', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const cx = (e.clientX - rect.left) * (canvas.width / rect.width);
+    const cz = (e.clientY - rect.top) * (canvas.height / rect.height);
+    const w = canvasToWorld(cx, cz);
+    setGpsTarget(w.x, w.z, `${getDistrictName(w.x, w.z)}`);
+  });
+
+  document.getElementById('btnClearJktPin').onclick = () => {
+    gpsWaypoint = null;
+    gpsPillar.visible = false;
+    gpsBanner.style.display = 'none';
+    drawJakartaMap();
+  };
+
+  document.getElementById('btnCloseJktMap').onclick = () => { modal.style.display = 'none'; };
+
+  // Hubungkan tombol PETA [N] & tombol N ke peta Jakarta yang baru
+  document.querySelectorAll('button').forEach((btn) => {
+    if (btn.textContent && btn.textContent.includes('PETA [N]')) {
+      btn.onclick = () => {
+        modal.style.display = modal.style.display === 'none' ? 'flex' : 'none';
+        if (modal.style.display === 'flex') drawJakartaMap();
+      };
+    }
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() === 'n') {
+      e.stopImmediatePropagation();
+      modal.style.display = modal.style.display === 'none' ? 'flex' : 'none';
+      if (modal.style.display === 'flex') drawJakartaMap();
+    }
+  }, true);
+
+  // HUD Pojok Kiri Atas: Tampilkan Nama Wilayah Jakarta & Koordinat Real-Time
+  const districtHud = document.createElement('div');
+  districtHud.style.cssText = `
+    position: fixed; bottom: 14px; left: 14px; z-index: 10018;
+    background: rgba(15,23,42,0.88); border: 1px solid #38bdf8; color: #e0f2fe;
+    padding: 6px 11px; border-radius: 6px; font-family: sans-serif; font-size: 12px;
+  `;
+  document.body.appendChild(districtHud);
+
+  function jktMapTick() {
+    if (typeof player !== 'undefined' && player && player.mesh) {
+      const px = Math.round(player.mesh.position.x);
+      const pz = Math.round(player.mesh.position.z);
+      const area = getDistrictName(px, pz);
+      districtHud.innerHTML = `🏙️ <b>${area}</b> <span style="font-family:monospace; color:#facc15;">(X:${px}, Z:${pz})</span>`;
+
+      if (gpsWaypoint) {
+        const dist = Math.round(Math.hypot(gpsWaypoint.x - px, gpsWaypoint.z - pz));
+        if (dist <= 4) {
+          gpsWaypoint = null;
+          gpsPillar.visible = false;
+          gpsBanner.style.display = 'none';
+        } else {
+          gpsBanner.style.display = 'block';
+          gpsBanner.textContent = `📍 GPS → ${gpsWaypoint.label} (${gpsWaypoint.x}, ${gpsWaypoint.z}) | Jarak: ${dist}m`;
+        }
+      }
+    }
+    if (modal.style.display === 'flex') drawJakartaMap();
+    requestAnimationFrame(jktMapTick);
+  }
+  requestAnimationFrame(jktMapTick);
+})();
+  // ============================================================================
+// LANDMARK IKONIK JAKARTA PUSAT: TUGU MONAS REALISTIK + LAPANGAN MERDEKA
+// ============================================================================
+(function buildRealisticMonas() {
+  if (typeof scene === 'undefined') return;
+
+  const monasGroup = new THREE.Group();
+  monasGroup.name = 'TuguMonasJakarta';
+  monasGroup.position.set(0, 0, 0); // Tepat di pusat Jakarta Pusat (X: 0, Z: 0)
+
+  const marbleWhite = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.35,
+    metalness: 0.1
+  });
+  const graniteGray = new THREE.MeshStandardMaterial({
+    color: 0x64748b,
+    roughness: 0.7
+  });
+  const darkStone = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    roughness: 0.8
+  });
+  const pureGold = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.55,
+    roughness: 0.2,
+    metalness: 0.85
+  });
+
+  // 1. ALUN-ALUN & PELATARAN LAPANGAN MERDEKA
+  const plaza = new THREE.Mesh(
+    new THREE.CylinderGeometry(18, 19, 0.25, 32),
+    graniteGray
+  );
+  plaza.position.y = 0.125;
+  monasGroup.add(plaza);
+
+  // Undakan Tangga Cawan Bawah
+  const baseStep1 = new THREE.Mesh(new THREE.BoxGeometry(14, 0.7, 14), darkStone);
+  baseStep1.position.y = 0.55;
+  const baseStep2 = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.7, 11.5), graniteGray);
+  baseStep2.position.y = 1.15;
+  monasGroup.add(baseStep1, baseStep2);
+
+  // 2. CAWAN MONAS (BENTUK LIMAS TERBALIK IKONIK)
+  const goblet = new THREE.Mesh(
+    new THREE.CylinderGeometry(7.2, 3.6, 4.2, 4),
+    marbleWhite
+  );
+  goblet.rotation.y = Math.PI / 4;
+  goblet.position.y = 3.5;
+  monasGroup.add(goblet);
+
+  // Bibir Pelataran Cawan & Pagar Emas
+  const gobletRim = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.45, 10.6), darkStone);
+  gobletRim.position.y = 5.7;
+  const gobletRail = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.35, 10.8), pureGold);
+  gobletRail.position.y = 6.1;
+  monasGroup.add(gobletRim, gobletRail);
+
+  // 3. TUGU OBELISK MENJULANG TINGGI (MERUNCING REALISTIS)
+  const obelisk = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.15, 2.35, 21, 4),
+    marbleWhite
+  );
+  obelisk.rotation.y = Math.PI / 4;
+  obelisk.position.y = 16.2;
+  monasGroup.add(obelisk);
+
+  // Pelataran Puncak (Top Viewing Deck)
+  const topDeck = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.55, 2.5), darkStone);
+  topDeck.position.y = 26.9;
+  const topRail = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.35, 2.65), pureGold);
+  topRail.position.y = 27.35;
+  monasGroup.add(topDeck, topRail);
+
+  // Dudukan Lidah Api
+  const flamePedestal = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.65, 0.9, 1.3, 12),
+    marbleWhite
+  );
+  flamePedestal.position.y = 28.0;
+  monasGroup.add(flamePedestal);
+
+  // 4. LIDAH API KEMERDEKAAN BERLAPIS EMAS (3 LAPIS API BERGELOMBANG)
+  const flameGroup = new THREE.Group();
+  flameGroup.position.y = 29.8;
+
+  const flameCore = new THREE.Mesh(new THREE.ConeGeometry(0.85, 3.2, 12), pureGold);
+  const flameSide1 = new THREE.Mesh(new THREE.ConeGeometry(0.45, 2.2, 10), pureGold);
+  flameSide1.position.set(0.35, -0.3, 0.2);
+  flameSide1.rotation.z = -0.25;
+  const flameSide2 = new THREE.Mesh(new THREE.ConeGeometry(0.42, 2.0, 10), pureGold);
+  flameSide2.position.set(-0.35, -0.35, -0.2);
+  flameSide2.rotation.z = 0.25;
+
+  flameGroup.add(flameCore, flameSide1, flameSide2);
+  monasGroup.add(flameGroup);
+
+  // Cahaya Kilau Emas dari Puncak Monas
+  const goldLight = new THREE.PointLight(0xfacc15, 1.6, 45);
+  goldLight.position.set(0, 30.5, 0);
+  monasGroup.add(goldLight);
+
+  // 5. KOLAM AIR MANCUR & 4 LAMPU SOROT TAMAN DI SEKELILING MONAS
+  const fountain = new THREE.Mesh(
+    new THREE.CylinderGeometry(4.2, 4.4, 0.45, 24),
+    new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.2 })
+  );
+  fountain.position.set(0, 0.25, 14.5);
+  monasGroup.add(fountain);
+
+  [[-12, -12], [12, -12], [-12, 12], [12, 12]].forEach(([lx, lz]) => {
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.12, 0.16, 4.2, 8),
+      darkStone
+    );
+    pole.position.set(lx, 2.1, lz);
+    const lamp = new THREE.Mesh(
+      new THREE.SphereGeometry(0.35, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    lamp.position.set(lx, 4.3, lz);
+    monasGroup.add(pole, lamp);
+  });
+
+  // Papan Monumen Nasional di Depan Pelataran
+  const signC = document.createElement('canvas');
+  signC.width = 512; signC.height = 128;
+  const sCtx = signC.getContext('2d');
+  sCtx.fillStyle = '#0f172a'; sCtx.fillRect(0, 0, 512, 128);
+  sCtx.strokeStyle = '#facc15'; sCtx.lineWidth = 8; sCtx.strokeRect(6, 6, 500, 116);
+  sCtx.fillStyle = '#facc15'; sCtx.font = 'bold 38px sans-serif'; sCtx.textAlign = 'center';
+  sCtx.fillText('MONUMEN NASIONAL (MONAS)', 256, 56);
+  sCtx.fillStyle = '#f8fafc'; sCtx.font = '22px sans-serif';
+  sCtx.fillText('JAKARTA PUSAT — LAPANGAN MERDEKA', 256, 98);
+
+  const plaque = new THREE.Mesh(
+    new THREE.BoxGeometry(6.5, 1.4, 0.3),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(signC) })
+  );
+  plaque.position.set(0, 1.4, 18.2);
+  monasGroup.add(plaque);
+
+  scene.add(monasGroup);
+
+  // Animasi kilau & rotasi halus lidah api emas Monas
+  function animateMonasFlame() {
+    flameGroup.rotation.y += 0.012;
+    goldLight.intensity = 1.4 + Math.sin(performance.now() * 0.004) * 0.35;
+    requestAnimationFrame(animateMonasFlame);
+  }
+  requestAnimationFrame(animateMonasFlame);
+})();
+  // ============================================================================
+// FIX COLLISION: ANTI-TEMBUS TEMBOK GEDUNG, MONAS, KENDARAAN & OBJEK PADAT
+// ============================================================================
+(function initSolidCollisionSystem() {
+  if (typeof scene === 'undefined') return;
+
+  const solidMeshes = [];
+  const raycaster = new THREE.Raycaster();
+  const checkDirs = [
+    new THREE.Vector3(1, 0, 0),
+    new THREE.Vector3(-1, 0, 0),
+    new THREE.Vector3(0, 0, 1),
+    new THREE.Vector3(0, 0, -1),
+    new THREE.Vector3(0.707, 0, 0.707),
+    new THREE.Vector3(-0.707, 0, 0.707),
+    new THREE.Vector3(0.707, 0, -0.707),
+    new THREE.Vector3(-0.707, 0, -0.707)
+  ];
+
+  // Kumpulkan semua tembok, gedung, monas, dan objek padat setelah semua bangunan dimuat
+  setTimeout(() => {
+    scene.traverse((obj) => {
+      if (!obj.isMesh || !obj.geometry || !obj.geometry.parameters) return;
+      const p = obj.geometry.parameters;
+      const name = (obj.name || '').toLowerCase();
+
+      // Abaikan tanah, jalan raya datar, sungai, kaca jendela sniper, dan karakter/peluru
+      if (obj.material && obj.material.transparent && obj.material.opacity < 0.6) return;
+      if (name.includes('ground') || name.includes('road') || name.includes('river')) return;
+      if (p.height !== undefined && p.height <= 0.45 && (p.width > 10 || p.depth > 10)) return;
+
+      // Masukkan tembok gedung, tiang, cawan Monas, rak, dan meja sebagai penghalang padat
+      if ((p.height && p.height >= 0.7) || (p.radiusTop && p.height >= 0.7)) {
+        solidMeshes.push(obj);
+      }
+    });
+  }, 800);
+
+  let lastSafePos = null;
+
+  function collisionLoop() {
+    if (typeof player !== 'undefined' && player && player.mesh) {
+      const p = player.mesh.position;
+
+      // Jangan jalankan tabrakan jalan kaki saat pemain sedang mengendarai mobil/helikopter
+      const isDriving = Boolean(player.vehicle || player.currentVehicle || player.inVehicle);
+      if (isDriving) {
+        lastSafePos = p.clone();
+        requestAnimationFrame(collisionLoop);
+        return;
+      }
+
+      if (!lastSafePos) lastSafePos = p.clone();
+
+      const playerRadius = 0.55;
+      // Cek dari ketinggian pinggang & dada karakter (agar pintu/kolong tetap bisa dilewati)
+      const origins = [
+        new THREE.Vector3(p.x, p.y + 0.65, p.z),
+        new THREE.Vector3(p.x, p.y + 1.35, p.z)
+      ];
+
+      let blocked = false;
+
+      for (const origin of origins) {
+        for (const dir of checkDirs) {
+          raycaster.set(origin, dir);
+          raycaster.far = playerRadius;
+          const hits = raycaster.intersectObjects(solidMeshes, false);
+
+          if (hits.length > 0) {
+            const hit = hits[0];
+            // Abaikan mesh milik karakter sendiri
+            if (player.mesh.children.includes(hit.object)) continue;
+
+            // Dorong karakter keluar menjauhi permukaan tembok secara halus
+            const pushBack = playerRadius - hit.distance + 0.03;
+            p.x -= dir.x * pushBack;
+            p.z -= dir.z * pushBack;
+            blocked = true;
+          }
+        }
+      }
+
+      // Cek tabrakan karakter dengan bodi mobil/helikopter yang terparkir
+      const vehicleLists = (typeof vehicles !== 'undefined' && Array.isArray(vehicles) ? vehicles : [])
+        .concat(typeof cars !== 'undefined' && Array.isArray(cars) ? cars : []);
+
+      for (const v of vehicleLists) {
+        if (!v || !v.mesh) continue;
+        const dx = p.x - v.mesh.position.x;
+        const dz = p.z - v.mesh.position.z;
+        const dist = Math.hypot(dx, dz);
+        const minVehDist = 1.85;
+        if (dist > 0.01 && dist < minVehDist && Math.abs(p.y - v.mesh.position.y) < 1.8) {
+          const push = minVehDist - dist;
+          p.x += (dx / dist) * push;
+          p.z += (dz / dist) * push;
+        }
+      }
+
+      if (!blocked) {
+        lastSafePos.copy(p);
+      }
+    }
+    requestAnimationFrame(collisionLoop);
+  }
+
+  requestAnimationFrame(collisionLoop);
+})();
+  // ============================================================================
+// SISTEM ALUR CERITA UTAMA: MISI 1 SAMPAI MISI 10 OTOMATIS (TAMAT GAME)
+// ============================================================================
+(function initTenStoryMissions() {
+  if (typeof scene === 'undefined') return;
+
+  // 1. UI PANEL MISI UTAMA DI ATAS LAYAR
+  const storyHud = document.createElement('div');
+  storyHud.id = 'storyMissionHud';
+  storyHud.style.cssText = `
+    position: fixed; top: 12px; right: 12px; z-index: 10025;
+    width: 310px; background: rgba(15, 23, 42, 0.92);
+    border: 2px solid #facc15; border-radius: 10px; padding: 10px 12px;
+    color: #f8fafc; font-family: sans-serif; box-shadow: 0 6px 20px rgba(0,0,0,0.6);
+  `;
+  storyHud.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+      <span id="storyActBadge" style="font-size:10px; font-weight:bold; color:#0f172a; background:#facc15; padding:2px 6px; border-radius:4px;">MISI 1 / 10</span>
+      <span id="storyRewardText" style="font-size:11px; color:#4ade80; font-weight:bold;">Hadiah: $1.500</span>
+    </div>
+    <div id="storyTitleText" style="font-size:14px; font-weight:bold; color:#ffffff; margin-bottom:3px;">Memuat Misi...</div>
+    <div id="storyObjText" style="font-size:12px; color:#cbd5e1; line-height:1.4; margin-bottom:6px;">Menyiapkan koordinat...</div>
+    <div id="storyDistText" style="font-size:11px; font-family:monospace; color:#38bdf8;">📍 Jarak Tujuan: -- m</div>
+  `;
+  document.body.appendChild(storyHud);
+
+  // Dialog Pop-up Cerita di Bawah Tengah Layar
+  const dialogueBox = document.createElement('div');
+  dialogueBox.style.cssText = `
+    position: fixed; bottom: 58px; left: 50%; transform: translateX(-50%);
+    max-width: 540px; width: 90%; background: rgba(2, 6, 23, 0.94);
+    border-left: 4px solid #facc15; border-radius: 6px; padding: 10px 14px;
+    color: #f8fafc; font-family: sans-serif; font-size: 13px; line-height: 1.45;
+    z-index: 10026; display: none; box-shadow: 0 8px 24px rgba(0,0,0,0.75);
+  `;
+  document.body.appendChild(dialogueBox);
+
+  function showDialogue(speaker, text, time = 6500) {
+    dialogueBox.innerHTML = `<div style="color:#facc15; font-weight:bold; font-size:11px; margin-bottom:2px;">${speaker}</div><div>"${text}"</div>`;
+    dialogueBox.style.display = 'block';
+    clearTimeout(dialogueBox._timer);
+    dialogueBox._timer = setTimeout(() => { dialogueBox.style.display = 'none'; }, time);
+  }
+
+  // 2. PENANDA TUJUAN MISI 3D (PILAR CAHAYA & CINCIN EMAS)
+  const missionBeacon = new THREE.Group();
+  const beaconBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.9, 0.9, 55, 16),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.35 })
+  );
+  beaconBeam.position.y = 27.5;
+  const beaconRing = new THREE.Mesh(
+    new THREE.RingGeometry(2.0, 2.8, 24),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide })
+  );
+  beaconRing.rotation.x = -Math.PI / 2;
+  beaconRing.position.y = 0.15;
+  missionBeacon.add(beaconBeam, beaconRing);
+  scene.add(missionBeacon);
+
+  // 3. DAFTAR LENGKAP 10 MISI CERITA KOTA MERDEKA
+  const missions = [
+    {
+      num: 1,
+      title: '1. Langkah Pertama di Monas',
+      act: 'BABAK I: AWAL DENDAM',
+      speaker: 'BANG JEK (INFORMAN)',
+      dialogue: 'Selamat datang kembali di Jakarta, Raka. Temui aku di pelataran Tugu Monas Pusat, aku punya info soal Geng Naga Hitam.',
+      obj: 'Pergi ke Tugu Monas Jakarta Pusat (X: 0, Z: 16) untuk menemui Bang Jek.',
+      x: 0, z: 16, reward: 1500, type: 'reach'
+    },
+    {
+      num: 2,
+      title: '2. Siapkan Kendaraan di Blok M',
+      act: 'BABAK I: AWAL DENDAM',
+      speaker: 'RAKA "BAYANGAN"',
+      dialogue: 'Jakarta terlalu luas untuk jalan kaki. Aku harus ambil kendaraan di Parkir Blok M Selatan.',
+      obj: 'Menuju Area Parkir Kendaraan Blok M (X: -25, Z: 55) dan naik kendaraan.',
+      x: -25, z: 55, reward: 2500, type: 'reach'
+    },
+    {
+      num: 3,
+      title: '3. Isi Amunisi di Senen',
+      act: 'BABAK II: PERSENJATAAN',
+      speaker: 'BANG JEK (RADIO)',
+      dialogue: 'Anak buah Naga Hitam mulai mencium kedatanganmu. Beli senjata di Ammu-Nation sebelum bergerak ke utara!',
+      obj: 'Datangi Toko Senjata Ammu-Nation dan perlengkapi dirimu.',
+      x: typeof gunShopZone !== 'undefined' && gunShopZone?.position ? gunShopZone.position.x : -40,
+      z: typeof gunShopZone !== 'undefined' && gunShopZone?.position ? gunShopZone.position.z : 10,
+      reward: 3500, type: 'reach'
+    },
+    {
+      num: 4,
+      title: '4. Sabotase Bengkel Cawang',
+      act: 'BABAK II: PERSENJATAAN',
+      speaker: 'RAKA "BAYANGAN"',
+      dialogue: 'Mereka menyembunyikan mobil kurir uang di dekat Bengkel Cawang. Saatnya bikin kacau jalur mereka.',
+      obj: 'Pergi ke zona Bengkel Pay & Spray dan amankan area.',
+      x: typeof garageZone !== 'undefined' && garageZone?.position ? garageZone.position.x : 45,
+      z: typeof garageZone !== 'undefined' && garageZone?.position ? garageZone.position.z : 30,
+      reward: 5000, type: 'reach'
+    },
+    {
+      num: 5,
+      title: '5. Penyergapan Kota Tua',
+      act: 'BABAK III: DUNIA BAWAH',
+      speaker: 'BOS BLACK MARKET',
+      dialogue: 'Kalau mau tahu lokasi Boss Hendra, habisi dulu 3 preman Naga Hitam yang menjaga gudang gelapku!',
+      obj: 'Eliminasi 3 Penjaga Geng Naga Hitam di (X: -65, Z: -20)!',
+      x: -65, z: -20, reward: 7500, type: 'kill', enemyCount: 3
+    },
+    {
+      num: 6,
+      title: '6. Kuasai Helipad Grogol',
+      act: 'BABAK III: DUNIA BAWAH',
+      speaker: 'RAKA "BAYANGAN"',
+      dialogue: 'Data dari Kota Tua mengarah ke pelabuhan utara. Aku perlu pantauan udara dari Helipad Grogol Barat.',
+      obj: 'Menuju Landasan Helipad [H] di Grogol Barat (X: -55, Z: -55).',
+      x: -55, z: -55, reward: 10000, type: 'reach'
+    },
+    {
+      num: 7,
+      title: '7. Menyusup ke Pos Pengintai',
+      act: 'BABAK IV: OPERASI SNIPER',
+      speaker: 'BANG JEK (RADIO)',
+      dialogue: 'Boss Hendra akan rapat malam ini di Tanjung Priok! Masuk ke Gedung Pos Sniper (X:35, Z:-20) dan naik ke Lantai 2.',
+      obj: 'Masuk Gedung Pos Sniper (X: 35, Z: -20) & dekati Laptop Intelijen di Lantai 2.',
+      x: 35, z: -20, reward: 12000, type: 'reach'
+    },
+    {
+      num: 8,
+      title: '8. Satu Peluru di Tanjung Priok',
+      act: 'BABAK IV: OPERASI SNIPER',
+      speaker: 'RAKA "BAYANGAN"',
+      dialogue: 'Boss Hendra bertopi emas terlihat di utara (X:40, Z:-75). Tekan [M], buka teropong [Klik Kanan/Z], tahan [Shift], dan tembak!',
+      obj: 'Habisi Ketua Geng Boss Hendra (Topi Emas) di Utara (X: 40, Z: -75)!',
+      x: 40, z: -75, reward: 25000, type: 'boss_sniper'
+    },
+    {
+      num: 9,
+      title: '9. Lolos ke Zona Aman Kemang',
+      act: 'BABAK V: SERANGAN BALIK',
+      speaker: 'BANG JEK (RADIO)',
+      dialogue: 'Kerja bagus Raka! Seluruh pasukan sisa Naga Hitam mengamuk mencarimu. Kabur dulu ke Titik Aman Kemang!',
+      obj: 'Melarikan diri ke Titik Aman Kemang Selatan (X: -45, Z: 45).',
+      x: -45, z: 45, reward: 15000, type: 'reach'
+    },
+    {
+      num: 10,
+      title: '10. Pertempuran Terakhir Monas',
+      act: 'BABAK V: FINALE KOTA MERDEKA',
+      speaker: 'WAKIL BOSS NAGA HITAM',
+      dialogue: 'Kau membunuh Boss Hendra! Pasukan kami mengepung Tugu Monas sekarang—datanglah jika berani mati!',
+      obj: 'MISI TERAKHIR: Habisi 5 Pasukan Elit Geng di pelataran Tugu Monas (X: 0, Z: 15)!',
+      x: 0, z: 15, reward: 50000, type: 'kill', enemyCount: 5
+    }
+  ];
+
+  let currentIdx = 0;
+  let activeEnemies = [];
+  let gameCompleted = false;
+
+  function spawnMissionEnemies(cx, cz, count, isFinalBossWave) {
+    activeEnemies.forEach(e => scene.remove(e.mesh));
+    activeEnemies = [];
+
+    for (let i = 0; i < count; i++) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(0.7, 1.2, 0.45),
+        new THREE.MeshStandardMaterial({ color: isFinalBossWave && i === 0 ? 0xdc2626 : 0x18181b })
+      );
+      body.position.y = 0.95;
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.25, 10, 10),
+        new THREE.MeshStandardMaterial({ color: 0xf1c27d })
+      );
+      head.position.y = 1.75;
+      g.add(body, head);
+
+      const angle = (i / count) * Math.PI * 2;
+      g.position.set(cx + Math.cos(angle) * 5, 0, cz + Math.sin(angle) * 5);
+      scene.add(g);
+      activeEnemies.push({ mesh: g, hp: isFinalBossWave && i === 0 ? 150 : 80, dead: false });
+    }
+  }
+
+  function loadMission(idx) {
+    if (idx >= missions.length) {
+      gameCompleted = true;
+      missionBeacon.visible = false;
+      showEndingCredits();
+      return;
+    }
+
+    currentIdx = idx;
+    const m = missions[idx];
+    document.getElementById('storyActBadge').textContent = `MISI ${m.num} / 10`;
+    document.getElementById('storyRewardText').textContent = `Hadiah: $${m.reward.toLocaleString()}`;
+    document.getElementById('storyTitleText').textContent = m.title;
+    document.getElementById('storyObjText').textContent = m.obj;
+
+    missionBeacon.visible = true;
+    missionBeacon.position.set(m.x, 0, m.z);
+    showDialogue(m.speaker, m.dialogue, 7500);
+
+    if (m.type === 'kill') {
+      spawnMissionEnemies(m.x, m.z, m.enemyCount || 3, m.num === 10);
+    } else if (m.type === 'boss_sniper') {
+      spawnMissionEnemies(m.x, m.z, 1, true);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm' }));
+    }
+  }
+
+  function completeCurrentMission() {
+    const m = missions[currentIdx];
+    if (typeof player !== 'undefined' && player && typeof player.money === 'number') {
+      player.money += m.reward;
+    }
+    showDialogue('MISI SELESAI!', `${m.title} tuntas! Kamu mendapat +$${m.reward.toLocaleString()}. Melanjutkan ke misi berikutnya...`, 4500);
+    setTimeout(() => loadMission(currentIdx + 1), 2200);
+  }
+
+  window.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || activeEnemies.length === 0 || typeof camera === 'undefined') return;
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(0, 0), camera);
+
+    for (const enemy of activeEnemies) {
+      if (enemy.dead) continue;
+      const hits = ray.intersectObjects(enemy.mesh.children, true);
+      if (hits.length > 0) {
+        enemy.hp -= 60;
+        if (enemy.hp <= 0) {
+          enemy.dead = true;
+          enemy.mesh.rotation.x = Math.PI / 2;
+          enemy.mesh.position.y = 0.2;
+        }
+        break;
+      }
+    }
+  });
+
+  function showEndingCredits() {
+    const endScreen = document.createElement('div');
+    endScreen.style.cssText = `
+      position: fixed; inset: 0; z-index: 10070;
+      background: linear-gradient(135deg, rgba(2,6,23,0.96), rgba(15,23,42,0.96));
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      color: #f8fafc; font-family: sans-serif; text-align: center; padding: 24px;
+    `;
+    endScreen.innerHTML = `
+      <div style="font-size: 13px; letter-spacing: 3px; color: #facc15; font-weight: bold;">TAMAT — 100% STORY COMPLETED</div>
+      <h1 style="font-size: 36px; margin: 10px 0; color: #4ade80;">🏆 PENGUASA KOTA MERDEKA</h1>
+      <p style="max-width: 480px; font-size: 14px; color: #cbd5e1; line-height: 1.6; margin-bottom: 22px;">
+        Geng Naga Hitam telah hancur dari pelabuhan Tanjung Priok hingga pelataran Tugu Monas.
+        Raka "Bayangan" berhasil menuntaskan dendamnya dan mengembalikan kedamaian di Jakarta!
+      </p>
+      <button id="btnFreeRoamAfterEnd" style="padding: 12px 24px; font-size: 15px; font-weight: bold; border: none; border-radius: 8px; background: #facc15; color: #0f172a; cursor: pointer;">
+        🌆 LANJUT JELAJAH BEBAS (FREE ROAM)
+      </button>
+    `;
+    document.body.appendChild(endScreen);
+    document.getElementById('btnFreeRoamAfterEnd').onclick = () => {
+      endScreen.remove();
+      storyHud.style.display = 'none';
+    };
+  }
+
+  loadMission(0);
+
+  function storyLoop() {
+    if (!gameCompleted && typeof player !== 'undefined' && player && player.mesh) {
+      const m = missions[currentIdx];
+      const px = player.mesh.position.x;
+      const pz = player.mesh.position.z;
+      const dist = Math.round(Math.hypot(m.x - px, m.z - pz));
+
+      const distEl = document.getElementById('storyDistText');
+      if (distEl) distEl.textContent = `📍 Jarak ke Tujuan: ${dist} meter (${m.x}, ${m.z})`;
+
+      beaconRing.rotation.z += 0.03;
+
+      if (m.type === 'reach' && dist <= 4.5) {
+        completeCurrentMission();
+      } else if (m.type === 'kill' || m.type === 'boss_sniper') {
+        const alive = activeEnemies.filter(e => !e.dead);
+        alive.forEach((enemy) => {
+          const d = enemy.mesh.position.distanceTo(player.mesh.position);
+          if (d < 35 && d > 2.2) {
+            const dir = new THREE.Vector3().subVectors(player.mesh.position, enemy.mesh.position).normalize();
+            enemy.mesh.position.addScaledVector(dir, 0.035);
+          }
+        });
+
+        if (alive.length === 0) {
+          completeCurrentMission();
+        }
+      }
+    }
+    requestAnimationFrame(storyLoop);
+  }
+  requestAnimationFrame(storyLoop);
+})();
+
+// ============================================================================
+// LAYAR PROLOG LATAR BELAKANG KARAKTER UTAMA (RAKA "BAYANGAN")
+// ============================================================================
+(function initCharacterBackstoryPrologue() {
+  const startBtn = document.getElementById('btnStartMainGame');
+  if (!startBtn) return;
+
+  const prologueOverlay = document.createElement('div');
+  prologueOverlay.style.cssText = `
+    position: fixed; inset: 0; z-index: 10052;
+    background: rgba(2, 6, 23, 0.96);
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    color: #f8fafc; font-family: sans-serif; text-align: center; padding: 24px;
+  `;
+  prologueOverlay.innerHTML = `
+    <div style="max-width: 540px; background: #0f172a; border: 1px solid #facc15; border-radius: 12px; padding: 24px; box-shadow: 0 12px 32px rgba(0,0,0,0.8);">
+      <div style="font-size: 12px; letter-spacing: 2px; color: #facc15; font-weight: bold; margin-bottom: 6px;">PROLOG CERITA — KOTA MERDEKA</div>
+      <h2 style="margin: 0 0 12px; font-size: 24px; color: #ffffff;">RAKA "BAYANGAN"</h2>
+      <p style="font-size: 14px; color: #cbd5e1; line-height: 1.65; margin: 0 0 16px; text-align: left;">
+        Mantan penembak jitu pasukan khusus yang kembali ke <b>Jakarta</b> setelah adiknya dijebak dan hartanya dirampas oleh sindikat penguasa pelabuhan, <b>Geng Naga Hitam</b> pimpinan <b>Boss Hendra Wijaya</b>.<br><br>
+        Berbekal modal pas-pasan dan informasi dari kontak lamanya di dekat <b>Tugu Monas</b>, Raka memulai pembalasan dari jalanan ibu kota hingga ke jantung markas sindikat di Tanjung Priok.
+      </p>
+      <button id="btnEnterJakartaCity" style="width: 100%; padding: 12px; font-size: 15px; font-weight: bold; border: none; border-radius: 8px; background: #22c55e; color: #052e16; cursor: pointer;">
+        🏙️ MASUK KE KOTA JAKARTA (MULAI MISI 1)
+      </button>
+    </div>
+  `;
+  document.body.appendChild(prologueOverlay);
+
+  startBtn.addEventListener('click', () => {
+    prologueOverlay.style.display = 'flex';
+    window.isGamePaused = true;
+  });
+
+  document.getElementById('btnEnterJakartaCity').onclick = () => {
+    prologueOverlay.style.display = 'none';
+    window.isGamePaused = false;
+  };
+})();
 })();
