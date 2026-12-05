@@ -2306,4 +2306,125 @@ animate();
   if (savedData) {
     document.getElementById('mm-load-btn').addEventListener('click', () => launchGame(true));
   }
+  // ============================================================================
+// PATCH V2 INTERNAL: BANGUNAN LAYANAN, FIX MOTOR, AMBULANS, & ANTI-MOONWALK
+// ============================================================================
+(function() {
+  if (typeof scene === 'undefined') return;
+
+  function makeSign(t1, t2, bg, fg) {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 160;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, 512, 160);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 8; ctx.strokeRect(6, 6, 500, 148);
+    ctx.fillStyle = fg; ctx.font = 'bold 42px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(t1, 256, 70);
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText(t2, 256, 120);
+    return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) });
+  }
+
+  // Ambil daftar zona yang sudah ada di game.js (cek semua nama variabel zona)
+  const allZones = (typeof zones !== 'undefined' ? zones : [])
+    .concat(typeof serviceZones !== 'undefined' ? serviceZones : [])
+    .concat(typeof locations !== 'undefined' ? locations : []);
+
+  // Jika array zona tidak ditemukan, cari objek ring bercahaya di scene
+  const targetPoints = [];
+  if (allZones.length > 0) {
+    allZones.forEach(z => targetPoints.push({
+      x: z.x ?? z.pos?.x ?? 0,
+      z: z.z ?? z.pos?.z ?? 0,
+      label: (z.name || z.title || z.type || z.id || '').toLowerCase()
+    }));
+  } else {
+    scene.traverse((obj) => {
+      if (obj.geometry && obj.geometry.type === 'RingGeometry') {
+        const hex = obj.material?.color?.getHex?.() || 0;
+        let label = 'spbu';
+        if (hex === 0xff0000 || hex === 0xef4444 || hex === 0xdc2626) label = 'rs';
+        else if (hex === 0x3b82f6 || hex === 0x2563eb || hex === 0x0000ff) label = 'polisi';
+        else if (hex === 0xf59e0b || hex === 0xeab308 || hex === 0xffff00) label = 'bengkel';
+        else if (hex === 0xa855f7 || hex === 0x9333ea || hex === 0x800080) label = 'senjata';
+        targetPoints.push({ x: obj.position.x, z: obj.position.z, label });
+      }
+    });
+  }
+
+  targetPoints.forEach((pt) => {
+    const g = new THREE.Group();
+    g.position.set(pt.x, 0, pt.z);
+
+    if (pt.label.includes('spbu') || pt.label.includes('bensin') || pt.label.includes('gas')) {
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(15, 1, 10), new THREE.MeshStandardMaterial({ color: 0xdc2626 }));
+      roof.position.set(0, 5.2, 0);
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(9, 1.7, 0.3), makeSign('SPBU PERTAMINA', 'ISI BENSIN [E]', '#dc2626', '#fff'));
+      sign.position.set(0, 5.4, 5.2);
+      g.add(roof, sign);
+      [[-5.5, -3.5], [5.5, -3.5], [-5.5, 3.5], [5.5, 3.5]].forEach(([px, pz]) => {
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 5, 10), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+        p.position.set(px, 2.5, pz); g.add(p);
+      });
+      [-2.8, 2.8].forEach((dx) => {
+        const pump = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 0.8), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
+        pump.position.set(dx, 1, 0); g.add(pump);
+      });
+    } else if (pt.label.includes('rs') || pt.label.includes('rumah') || pt.label.includes('hosp')) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(20, 13, 14), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+      b.position.set(0, 6.5, -10);
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(11, 1.8, 0.3), makeSign('RUMAH SAKIT', 'UGD 24 JAM', '#fff', '#dc2626'));
+      sign.position.set(0, 5, -2.8);
+      g.add(b, sign);
+    } else if (pt.label.includes('pol') || pt.label.includes('cop')) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(18, 10, 13), new THREE.MeshStandardMaterial({ color: 0x1e3a8a }));
+      b.position.set(0, 5, -9.5);
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(11, 1.8, 0.3), makeSign('POLRES MERDEKA', 'MARKAS POLISI', '#1d4ed8', '#facc15'));
+      sign.position.set(0, 7, -2.8);
+      g.add(b, sign);
+    } else if (pt.label.includes('bengkel') || pt.label.includes('rep') || pt.label.includes('cat')) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(15, 6, 11), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+      b.position.set(0, 3, -8.5);
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(10, 1.7, 0.3), makeSign('PAY & SPRAY', 'BENGKEL MOBIL', '#f59e0b', '#0f172a'));
+      sign.position.set(0, 5.2, -2.8);
+      g.add(b, sign);
+    } else {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(14, 6, 11), new THREE.MeshStandardMaterial({ color: 0x1c1917 }));
+      b.position.set(0, 3, -8.5);
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(10, 1.7, 0.3), makeSign('AMMU-NATION', 'TOKO SENJATA', '#991b1b', '#facc15'));
+      sign.position.set(0, 5.2, -2.8);
+      g.add(b, sign);
+    }
+    scene.add(g);
+  });
+
+  // Anti-Moonwalk & Fix Karakter Naik Motor di setiap frame
+  const prevPositions = new WeakMap();
+  function patchLoop() {
+    scene.traverse((obj) => {
+      if (obj.isGroup && obj.children.length >= 4 && obj.position.y < 1.5 && obj !== scene) {
+        const prev = prevPositions.get(obj);
+        if (prev) {
+          const dx = obj.position.x - prev.x;
+          const dz = obj.position.z - prev.z;
+          if (dx * dx + dz * dz > 0.0004) {
+            obj.rotation.y = Math.atan2(dx, dz);
+          }
+        }
+        prevPositions.set(obj, { x: obj.position.x, z: obj.position.z });
+      }
+    });
+
+    if (typeof player !== 'undefined' && player && player.mesh) {
+      const v = player.vehicle || player.currentVehicle || player.inVehicle;
+      if (v && v.mesh) {
+        player.mesh.visible = true;
+        player.mesh.position.set(v.mesh.position.x, v.mesh.position.y + 0.55, v.mesh.position.z);
+        player.mesh.rotation.y = v.mesh.rotation.y;
+      }
+    }
+    requestAnimationFrame(patchLoop);
+  }
+  requestAnimationFrame(patchLoop);
+})();
 })();
