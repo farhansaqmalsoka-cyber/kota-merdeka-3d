@@ -4683,4 +4683,414 @@ animate();
     window.isGamePaused = false;
   };
 })();
+  // ============================================================================
+// SISTEM NAVIGASI ALA GOOGLE MAPS (RUTE BIRU, JARAK REAL-TIME & PANAH ARAH)
+// ============================================================================
+(function initGoogleMapsStyleNav() {
+  if (typeof scene === 'undefined' || typeof camera === 'undefined') return;
+
+  // 1. PANEL NAVIGASI ALA GOOGLE MAPS DI ATAS TENGAH LAYAR
+  const gmapBar = document.createElement('div');
+  gmapBar.id = 'googleMapsNavBar';
+  gmapBar.style.cssText = `
+    position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 10030;
+    background: #0f5132; border: 2px solid #22c55e; border-radius: 12px;
+    padding: 8px 14px; color: #ffffff; font-family: sans-serif;
+    display: flex; align-items: center; gap: 12px;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.65); min-width: 290px;
+  `;
+  gmapBar.innerHTML = `
+    <div id="gmapTurnArrow" style="font-size: 26px; font-weight: bold; background: #16a34a; width: 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center;">
+      ⬆️
+    </div>
+    <div style="flex: 1;">
+      <div id="gmapDirectionText" style="font-size: 13px; font-weight: bold; color: #ffffff;">Lurus ke Tujuan Misi</div>
+      <div id="gmapDistEta" style="font-size: 12px; color: #bbf7d0; font-family: monospace;">Jarak: 0 m • Estimasi 1 mnt</div>
+    </div>
+  `;
+  document.body.appendChild(gmapBar);
+
+  // 2. GARIS RUTE BIRU ALA GOOGLE MAPS DI JALANAN 3D + PIN MERAH TUJUAN
+  const routeMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6, transparent: true, opacity: 0.85 });
+  const routeDots = [];
+  for (let i = 0; i < 45; i++) {
+    const dot = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 1.4), routeMat);
+    dot.position.y = 0.09;
+    scene.add(dot);
+    routeDots.push(dot);
+  }
+
+  // Pin Merah Khas Google Maps di Titik Tujuan
+  const pinGroup = new THREE.Group();
+  const pinHead = new THREE.Mesh(
+    new THREE.SphereGeometry(1.1, 14, 14),
+    new THREE.MeshBasicMaterial({ color: 0xef4444 })
+  );
+  pinHead.position.y = 4.2;
+  const pinNeedle = new THREE.Mesh(
+    new THREE.ConeGeometry(0.9, 2.4, 12),
+    new THREE.MeshBasicMaterial({ color: 0xef4444 })
+  );
+  pinNeedle.rotation.x = Math.PI;
+  pinNeedle.position.y = 2.4;
+  pinGroup.add(pinHead, pinNeedle);
+  scene.add(pinGroup);
+
+  // Fungsi deteksi posisi karakter secara akurat (mendukung semua struktur player/camera)
+  function getAccuratePlayerPos() {
+    if (typeof player !== 'undefined' && player) {
+      if (player.mesh && player.mesh.position) return player.mesh.position;
+      if (player.position) return player.position;
+      if (player.group && player.group.position) return player.group.position;
+    }
+    // Fallback dari posisi kamera dikurangi offset kamera belakang
+    return new THREE.Vector3(camera.position.x, 0, camera.position.z - 6);
+  }
+
+  // Ambil koordinat tujuan aktif dari panel Misi 1-10 atau Pin GPS Peta
+  function getActiveDestination() {
+    const objEl = document.getElementById('storyObjText');
+    if (objEl && objEl.textContent) {
+      const match = objEl.textContent.match(/\(X:\s*(-?\d+),\s*Z:\s*(-?\d+)\)/i);
+      if (match) {
+        return {
+          x: parseFloat(match[1]),
+          z: parseFloat(match[2]),
+          label: document.getElementById('storyTitleText')?.textContent || 'Tujuan Misi'
+        };
+      }
+    }
+    return { x: 0, z: 16, label: 'Tugu Monas Jakarta Pusat' };
+  }
+
+  function updateGoogleMapsNav() {
+    const pPos = getAccuratePlayerPos();
+    const dest = getActiveDestination();
+
+    const dx = dest.x - pPos.x;
+    const dz = dest.z - pPos.z;
+    const dist = Math.round(Math.hypot(dx, dz));
+
+    // Perbarui tulisan jarak yang tadinya "-- m" menjadi angka meter asli
+    const distEl = document.getElementById('storyDistText');
+    if (distEl) {
+      distEl.textContent = `📍 Jarak Tujuan: ${dist} meter (${dest.x}, ${dest.z})`;
+    }
+
+    // Perbarui panel hijau Google Maps di atas layar
+    const etaSec = Math.max(1, Math.round(dist / 8));
+    document.getElementById('gmapDistEta').textContent = `${dist} m • ±${etaSec} dtk ke ${dest.label}`;
+
+    // Hitung sudut hadap pemain/kamera terhadap tujuan untuk panah belok kiri/kanan
+    const forward = new THREE.Vector3();
+    camera.getWorldDirection(forward);
+    const camAngle = Math.atan2(forward.x, forward.z);
+    const targetAngle = Math.atan2(dx, dz);
+    let diff = targetAngle - camAngle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+
+    const arrowEl = document.getElementById('gmapTurnArrow');
+    const dirTextEl = document.getElementById('gmapDirectionText');
+
+    if (dist <= 5) {
+      arrowEl.textContent = '🏁';
+      dirTextEl.textContent = 'Anda Telah Tiba di Tujuan!';
+    } else if (Math.abs(diff) < 0.35) {
+      arrowEl.textContent = '⬆️';
+      dirTextEl.textContent = `Lurus terus menuju ${dest.label}`;
+    } else if (diff > 0 && diff < 2.2) {
+      arrowEl.textContent = '⬅️';
+      dirTextEl.textContent = `Belok Kiri menuju ${dest.label}`;
+    } else if (diff < 0 && diff > -2.2) {
+      arrowEl.textContent = '➡️';
+      dirTextEl.textContent = `Belok Kanan menuju ${dest.label}`;
+    } else {
+      arrowEl.textContent = '🔄';
+      dirTextEl.textContent = `Putar Balik ke arah ${dest.label}`;
+    }
+
+    // Gambar jejak garis rute biru di atas aspal dari pemain ke tujuan
+    pinGroup.position.set(dest.x, 0, dest.z);
+    pinHead.rotation.y += 0.04;
+
+    const steps = routeDots.length;
+    for (let i = 0; i < steps; i++) {
+      const t = (i + 1) / (steps + 1);
+      const rx = pPos.x + dx * t;
+      const rz = pPos.z + dz * t;
+      routeDots[i].position.set(rx, 0.12, rz);
+      routeDots[i].rotation.y = targetAngle;
+      routeDots[i].visible = dist > 5;
+    }
+
+    requestAnimationFrame(updateGoogleMapsNav);
+  }
+
+  requestAnimationFrame(updateGoogleMapsNav);
+})();
+  // ============================================================================
+// KONTROL LAYAR SENTUH HP (ANALOG VIRTUAL + TOMBOL AKSI MOBILE)
+// ============================================================================
+(function initMobileTouchControls() {
+  const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 900;
+  if (!isTouchDevice) return;
+
+  function fireKey(key, code, type) {
+    window.dispatchEvent(new KeyboardEvent(type, { key, code, bubbles: true }));
+  }
+
+  function fireMouse(button, type) {
+    window.dispatchEvent(new MouseEvent(type, { button, bubbles: true }));
+  }
+
+  const mobileHud = document.createElement('div');
+  mobileHud.id = 'mobileTouchHud';
+  mobileHud.style.cssText = `
+    position: fixed; inset: 0; pointer-events: none; z-index: 10035;
+    user-select: none; -webkit-user-select: none; touch-action: none;
+  `;
+
+  // 1. JOYSTICK ANALOG KIRI BAWAH (GERAK / SETIR W-A-S-D)
+  const joyBase = document.createElement('div');
+  joyBase.style.cssText = `
+    position: absolute; bottom: 26px; left: 26px; width: 116px; height: 116px;
+    border-radius: 50%; background: rgba(15, 23, 42, 0.55);
+    border: 2px solid rgba(255, 255, 255, 0.35); pointer-events: auto;
+  `;
+  const joyStick = document.createElement('div');
+  joyStick.style.cssText = `
+    position: absolute; top: 33px; left: 33px; width: 50px; height: 50px;
+    border-radius: 50%; background: rgba(250, 204, 21, 0.85);
+    box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+  `;
+  joyBase.appendChild(joyStick);
+  mobileHud.appendChild(joyBase);
+
+  const activeDirs = { w: false, a: false, s: false, d: false };
+  function setDir(k, code, state) {
+    if (activeDirs[k] !== state) {
+      activeDirs[k] = state;
+      fireKey(k, code, state ? 'keydown' : 'keyup');
+    }
+  }
+
+  let joyTouchId = null;
+  joyBase.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    joyTouchId = e.changedTouches[0].identifier;
+  }, { passive: false });
+
+  joyBase.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (t.identifier !== joyTouchId) continue;
+      const rect = joyBase.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      let dx = t.clientX - cx;
+      let dy = t.clientY - cy;
+      const maxR = 40;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) {
+        dx = (dx / dist) * maxR;
+        dy = (dy / dist) * maxR;
+      }
+      joyStick.style.transform = `translate(${dx}px, ${dy}px)`;
+
+      setDir('w', 'KeyW', dy < -12);
+      setDir('s', 'KeyS', dy > 12);
+      setDir('a', 'KeyA', dx < -12);
+      setDir('d', 'KeyD', dx > 12);
+    }
+  }, { passive: false });
+
+  function resetJoy() {
+    joyTouchId = null;
+    joyStick.style.transform = 'translate(0px, 0px)';
+    setDir('w', 'KeyW', false);
+    setDir('s', 'KeyS', false);
+    setDir('a', 'KeyA', false);
+    setDir('d', 'KeyD', false);
+  }
+  joyBase.addEventListener('touchend', resetJoy);
+  joyBase.addEventListener('touchcancel', resetJoy);
+
+  // 2. PANEL TOMBOL AKSI KANAN BAWAH
+  const actionBox = document.createElement('div');
+  actionBox.style.cssText = `
+    position: absolute; bottom: 22px; right: 20px; pointer-events: auto;
+    display: grid; grid-template-columns: repeat(3, 56px); gap: 9px;
+    font-family: sans-serif;
+  `;
+
+  function makeTouchBtn(label, bg, onDown, onUp) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.style.cssText = `
+      width: 56px; height: 56px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.45);
+      background: ${bg}; color: #ffffff; font-weight: bold; font-size: 11px;
+      display: flex; align-items: center; justify-content: center; text-align: center;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+    `;
+    b.addEventListener('touchstart', (e) => { e.preventDefault(); onDown(); }, { passive: false });
+    b.addEventListener('touchend', (e) => { e.preventDefault(); if (onUp) onUp(); }, { passive: false });
+    return b;
+  }
+
+  // Baris Atas: Teropong Sniper, Naik Mobil, Interaksi E
+  actionBox.appendChild(makeTouchBtn('🔭\nZOOM', 'rgba(126,34,206,0.85)', () => fireKey('z', 'KeyZ', 'keydown')));
+  actionBox.appendChild(makeTouchBtn('🚗\nNAIK', 'rgba(29,78,216,0.85)', () => fireKey('f', 'KeyF', 'keydown'), () => fireKey('f', 'KeyF', 'keyup')));
+  actionBox.appendChild(makeTouchBtn('✋\nAKSI', 'rgba(14,116,144,0.85)', () => fireKey('e', 'KeyE', 'keydown'), () => fireKey('e', 'KeyE', 'keyup')));
+
+  // Baris Bawah: Lari/Tahan Napas, Ganti Senjata, Tembak
+  actionBox.appendChild(makeTouchBtn('🏃\nLARI', 'rgba(217,119,6,0.85)', () => fireKey('Shift', 'ShiftLeft', 'keydown'), () => fireKey('Shift', 'ShiftLeft', 'keyup')));
+  actionBox.appendChild(makeTouchBtn('🔫\nGANTI', 'rgba(51,65,85,0.88)', () => fireKey('q', 'KeyQ', 'keydown')));
+  actionBox.appendChild(makeTouchBtn('🔥\nTEMBAK', 'rgba(220,38,38,0.92)', () => fireMouse(0, 'mousedown'), () => fireMouse(0, 'mouseup')));
+
+  mobileHud.appendChild(actionBox);
+  document.body.appendChild(mobileHud);
+})();
+  // ============================================================================
+// KONTROL GESER JARI UNTUK PUTAR KAMERA 3D DI HP (TOUCH DRAG CAMERA LOOK)
+// ============================================================================
+(function initMobileTouchCameraLook() {
+  const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 900;
+  if (!isTouch || typeof camera === 'undefined') return;
+
+  let lookTouchId = null;
+  let lastX = 0;
+  let lastY = 0;
+  let yaw = 0;
+  let pitch = 0;
+
+  // Dengarkan sentuhan di area layar (selain tombol & analog)
+  window.addEventListener('touchstart', (e) => {
+    for (const t of e.changedTouches) {
+      // Abaikan jika menyentuh area analog kiri bawah atau panel tombol kanan bawah
+      if (t.target && t.target.closest && (t.target.closest('button') || t.target.closest('#mobileTouchHud'))) {
+        continue;
+      }
+      if (lookTouchId === null) {
+        lookTouchId = t.identifier;
+        lastX = t.clientX;
+        lastY = t.clientY;
+      }
+    }
+  }, { passive: true });
+
+  window.addEventListener('touchmove', (e) => {
+    if (lookTouchId === null) return;
+    for (const t of e.changedTouches) {
+      if (t.identifier !== lookTouchId) continue;
+
+      const dx = t.clientX - lastX;
+      const dy = t.clientY - lastY;
+      lastX = t.clientX;
+      lastY = t.clientY;
+
+      // Sensitivitas lebih halus otomatis saat teropong sniper aktif
+      const ov = document.getElementById('sniperScopeOverlay');
+      const isScoped = ov && ov.style.display !== 'none';
+      const sens = isScoped ? 0.0014 : 0.0045;
+
+      yaw -= dx * sens;
+      pitch = Math.max(-0.65, Math.min(0.65, pitch - dy * sens));
+
+      // Putar arah hadap pemain & kamera
+      if (typeof player !== 'undefined' && player && player.mesh && !isScoped) {
+        player.mesh.rotation.y = yaw;
+      }
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y = yaw;
+      camera.rotation.x = pitch;
+
+      // Simulasikan mousemove agar sistem kamera bawaan ikut merespons
+      window.dispatchEvent(new MouseEvent('mousemove', {
+        movementX: dx * 1.5,
+        movementY: dy * 1.5,
+        bubbles: true
+      }));
+    }
+  }, { passive: true });
+
+  function endLook(e) {
+    for (const t of e.changedTouches) {
+      if (t.identifier === lookTouchId) {
+        lookTouchId = null;
+      }
+    }
+  }
+
+  window.addEventListener('touchend', endLook, { passive: true });
+  window.addEventListener('touchcancel', endLook, { passive: true });
+})();
+  // ============================================================================
+// TOMBOL RESET SUDUT PANDANG KAMERA 3D (SANGAT MEMBANTU SAAT MAIN DI HP)
+// ============================================================================
+(function initCameraResetButton() {
+  if (typeof camera === 'undefined') return;
+
+  const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 900;
+  if (!isTouch) return;
+
+  const resetBtn = document.createElement('button');
+  resetBtn.id = 'btnResetCamera3D';
+  resetBtn.textContent = '🎯 RESET KAMERA';
+  resetBtn.style.cssText = `
+    position: fixed; top: 56px; right: 12px; z-index: 10036;
+    padding: 8px 12px; font-size: 11px; font-weight: bold;
+    border: 1.5px solid #38bdf8; border-radius: 8px;
+    background: rgba(15, 23, 42, 0.88); color: #e0f2fe;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.5); cursor: pointer;
+    font-family: sans-serif; user-select: none; -webkit-user-select: none;
+  `;
+
+  function performCameraReset() {
+    // Tutup teropong sniper jika sedang terbuka
+    const scopeOv = document.getElementById('sniperScopeOverlay');
+    if (scopeOv && scopeOv.style.display !== 'none') {
+      scopeOv.style.display = 'none';
+    }
+
+    // Kembalikan FOV kamera normal
+    camera.fov = 60;
+    camera.updateProjectionMatrix();
+
+    // Samakan arah rotasi kamera dengan arah hadap karakter
+    let forwardYaw = 0;
+    if (typeof player !== 'undefined' && player && player.mesh) {
+      forwardYaw = player.mesh.rotation.y || 0;
+      player.mesh.rotation.y = forwardYaw;
+    }
+
+    camera.rotation.order = 'YXZ';
+    camera.rotation.y = forwardYaw;
+    camera.rotation.x = 0;
+    camera.rotation.z = 0;
+
+    // Kirim sinyal mousemove netral agar sistem kontrol kamera bawaan ikut tersinkron
+    window.dispatchEvent(new MouseEvent('mousemove', {
+      movementX: 0,
+      movementY: 0,
+      bubbles: true
+    }));
+  }
+
+  resetBtn.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    performCameraReset();
+  }, { passive: false });
+
+  resetBtn.addEventListener('click', performCameraReset);
+
+  // Pintasan keyboard opsional [R] jika diuji di laptop
+  window.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() === 'r') {
+      performCameraReset();
+    }
+  });
+
+  document.body.appendChild(resetBtn);
+})();
 })();
