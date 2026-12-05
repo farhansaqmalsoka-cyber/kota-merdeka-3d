@@ -5093,4 +5093,356 @@ animate();
 
   document.body.appendChild(resetBtn);
 })();
+  // ============================================================================
+// KONTROL HP FULL (ANALOG + GESER KAMERA + RESET KAMERA + TOMBOL AKSI)
+// ============================================================================
+(function initFullMobilePlayability() {
+  if (typeof camera === 'undefined') return;
+
+  const shouldShowByDefault =
+    ('ontouchstart' in window) ||
+    (navigator.maxTouchPoints && navigator.maxTouchPoints > 0) ||
+    window.innerWidth <= 1024;
+
+  // Tombol kecil untuk memunculkan/menyembunyikan kontrol HP kapan saja
+  const toggleMobileBtn = document.createElement('button');
+  toggleMobileBtn.id = 'btnToggleMobilePad';
+  toggleMobileBtn.textContent = shouldShowByDefault ? '📱 PAD: ON' : '📱 PAD: OFF';
+  toggleMobileBtn.style.cssText = `
+    position: fixed; top: 12px; left: 315px; z-index: 10045;
+    padding: 6px 10px; font-size: 11px; font-weight: bold;
+    border: 1px solid #4ade80; border-radius: 6px;
+    background: rgba(15, 23, 42, 0.9); color: #4ade80;
+    cursor: pointer; font-family: sans-serif;
+  `;
+  document.body.appendChild(toggleMobileBtn);
+
+  const padRoot = document.createElement('div');
+  padRoot.id = 'mobileFullPadRoot';
+  padRoot.style.cssText = `
+    position: fixed; inset: 0; pointer-events: none; z-index: 10040;
+    display: ${shouldShowByDefault ? 'block' : 'none'};
+    user-select: none; -webkit-user-select: none; touch-action: none;
+    font-family: sans-serif;
+  `;
+
+  function getPlayerObj() {
+    if (typeof player !== 'undefined' && player) return player;
+    if (typeof window.player !== 'undefined' && window.player) return window.player;
+    return null;
+  }
+
+  function getActiveVehicle(p) {
+    if (!p) return null;
+    return p.vehicle || p.currentVehicle || p.inVehicle || null;
+  }
+
+  function emitKey(key, code, type) {
+    const ev = new KeyboardEvent(type, { key, code, keyCode: 0, bubbles: true, cancelable: true });
+    window.dispatchEvent(ev);
+    document.dispatchEvent(ev);
+  }
+
+  function emitMouse(button, type) {
+    const ev = new MouseEvent(type, {
+      button,
+      buttons: type === 'mousedown' ? (button === 0 ? 1 : 2) : 0,
+      clientX: window.innerWidth * 0.5,
+      clientY: window.innerHeight * 0.5,
+      bubbles: true,
+      cancelable: true
+    });
+    window.dispatchEvent(ev);
+    if (typeof renderer !== 'undefined' && renderer && renderer.domElement) {
+      renderer.domElement.dispatchEvent(ev);
+    }
+  }
+
+  // 1. ANALOG JOYSTICK KIRI BAWAH (JALAN & NYETIR)
+  const joyZone = document.createElement('div');
+  joyZone.style.cssText = `
+    position: absolute; bottom: 24px; left: 24px; width: 120px; height: 120px;
+    border-radius: 50%; background: rgba(15, 23, 42, 0.62);
+    border: 2px solid rgba(250, 204, 21, 0.75); pointer-events: auto;
+  `;
+  const joyKnob = document.createElement('div');
+  joyKnob.style.cssText = `
+    position: absolute; top: 34px; left: 34px; width: 52px; height: 52px;
+    border-radius: 50%; background: rgba(250, 204, 21, 0.92);
+    box-shadow: 0 3px 10px rgba(0,0,0,0.55);
+  `;
+  joyZone.appendChild(joyKnob);
+  padRoot.appendChild(joyZone);
+
+  let joyVec = { x: 0, y: 0 }; // x: kiri(-1)/kanan(1), y: maju(-1)/mundur(1)
+  let joyId = null;
+  const keyState = { w: false, a: false, s: false, d: false };
+
+  function syncKey(k, code, active) {
+    if (keyState[k] !== active) {
+      keyState[k] = active;
+      emitKey(k, code, active ? 'keydown' : 'keyup');
+    }
+  }
+
+  function updateJoystick(clientX, clientY) {
+    const rect = joyZone.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const maxR = 42;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxR) {
+      dx = (dx / dist) * maxR;
+      dy = (dy / dist) * maxR;
+    }
+    joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+    joyVec.x = dx / maxR;
+    joyVec.y = dy / maxR;
+
+    syncKey('w', 'KeyW', joyVec.y < -0.25);
+    syncKey('s', 'KeyS', joyVec.y > 0.25);
+    syncKey('a', 'KeyA', joyVec.x < -0.25);
+    syncKey('d', 'KeyD', joyVec.x > 0.25);
+  }
+
+  function releaseJoystick() {
+    joyId = null;
+    joyVec.x = 0;
+    joyVec.y = 0;
+    joyKnob.style.transform = 'translate(0px, 0px)';
+    syncKey('w', 'KeyW', false);
+    syncKey('s', 'KeyS', false);
+    syncKey('a', 'KeyA', false);
+    syncKey('d', 'KeyD', false);
+  }
+
+  joyZone.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const t = e.changedTouches[0];
+    joyId = t.identifier;
+    updateJoystick(t.clientX, t.clientY);
+  }, { passive: false });
+
+  joyZone.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    for (const t of e.changedTouches) {
+      if (t.identifier === joyId) updateJoystick(t.clientX, t.clientY);
+    }
+  }, { passive: false });
+
+  joyZone.addEventListener('touchend', (e) => { e.preventDefault(); releaseJoystick(); }, { passive: false });
+  joyZone.addEventListener('touchcancel', releaseJoystick);
+
+  // 2. GESER LAYAR SENTUH UNTUK PUTAR KAMERA 3D
+  let camTouchId = null;
+  let lastCamX = 0;
+  let lastCamY = 0;
+  let camYaw = 0;
+  let camPitch = 0;
+  let sprintActive = false;
+
+  function applyCameraReset() {
+    const scopeOv = document.getElementById('sniperScopeOverlay');
+    if (scopeOv && scopeOv.style.display !== 'none') {
+      scopeOv.style.display = 'none';
+    }
+    camera.fov = 60;
+    camera.updateProjectionMatrix();
+
+    const p = getPlayerObj();
+    camYaw = (p && p.mesh) ? (p.mesh.rotation.y || 0) : 0;
+    camPitch = 0;
+    if (p && p.mesh) p.mesh.rotation.y = camYaw;
+
+    camera.rotation.order = 'YXZ';
+    camera.rotation.y = camYaw;
+    camera.rotation.x = 0;
+    camera.rotation.z = 0;
+  }
+
+  window.addEventListener('touchstart', (e) => {
+    if (padRoot.style.display === 'none') return;
+    for (const t of e.changedTouches) {
+      const target = t.target;
+      if (target && target.closest && (target.closest('button') || target.closest('#mobileFullPadRoot .pad-ctrl'))) {
+        continue;
+      }
+      if (camTouchId === null) {
+        camTouchId = t.identifier;
+        lastCamX = t.clientX;
+        lastCamY = t.clientY;
+      }
+    }
+  }, { passive: true });
+
+  window.addEventListener('touchmove', (e) => {
+    if (padRoot.style.display === 'none' || camTouchId === null) return;
+    for (const t of e.changedTouches) {
+      if (t.identifier !== camTouchId) continue;
+      const dx = t.clientX - lastCamX;
+      const dy = t.clientY - lastCamY;
+      lastCamX = t.clientX;
+      lastCamY = t.clientY;
+
+      const scopeOv = document.getElementById('sniperScopeOverlay');
+      const isScoped = scopeOv && scopeOv.style.display !== 'none';
+      const sens = isScoped ? 0.0018 : 0.005;
+
+      camYaw -= dx * sens;
+      camPitch = Math.max(-0.65, Math.min(0.65, camPitch - dy * sens));
+
+      const p = getPlayerObj();
+      if (p && p.mesh && !isScoped) {
+        p.mesh.rotation.y = camYaw;
+      }
+
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y = camYaw;
+      camera.rotation.x = camPitch;
+
+      window.dispatchEvent(new MouseEvent('mousemove', {
+        movementX: dx * 1.6,
+        movementY: dy * 1.6,
+        bubbles: true
+      }));
+    }
+  }, { passive: true });
+
+  function clearCamTouch(e) {
+    for (const t of e.changedTouches) {
+      if (t.identifier === camTouchId) camTouchId = null;
+    }
+  }
+  window.addEventListener('touchend', clearCamTouch, { passive: true });
+  window.addEventListener('touchcancel', clearCamTouch, { passive: true });
+
+  // 3. TOMBOL RESET KAMERA DI KANAN ATAS
+  const resetCamBtn = document.createElement('button');
+  resetCamBtn.className = 'pad-ctrl';
+  resetCamBtn.textContent = '🎯 RESET KAMERA';
+  resetCamBtn.style.cssText = `
+    position: absolute; top: 118px; right: 14px; pointer-events: auto;
+    padding: 8px 11px; font-size: 11px; font-weight: bold;
+    border: 1.5px solid #38bdf8; border-radius: 8px;
+    background: rgba(15, 23, 42, 0.9); color: #e0f2fe;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.5); cursor: pointer;
+  `;
+  resetCamBtn.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    applyCameraReset();
+  }, { passive: false });
+  resetCamBtn.addEventListener('click', applyCameraReset);
+  padRoot.appendChild(resetCamBtn);
+
+  // 4. TOMBOL AKSI KANAN BAWAH
+  const btnGrid = document.createElement('div');
+  btnGrid.className = 'pad-ctrl';
+  btnGrid.style.cssText = `
+    position: absolute; bottom: 20px; right: 18px; pointer-events: auto;
+    display: grid; grid-template-columns: repeat(3, 56px); gap: 8px;
+  `;
+
+  function makePadButton(label, bgColor, onPress, onRelease) {
+    const b = document.createElement('button');
+    b.innerHTML = label;
+    b.style.cssText = `
+      width: 56px; height: 56px; border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.45);
+      background: ${bgColor}; color: #ffffff;
+      font-weight: bold; font-size: 11px; line-height: 1.15;
+      display: flex; align-items: center; justify-content: center; text-align: center;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.55); cursor: pointer;
+    `;
+    b.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (onPress) onPress();
+    }, { passive: false });
+    b.addEventListener('touchend', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (onRelease) onRelease();
+    }, { passive: false });
+    b.addEventListener('click', () => {
+      if (onPress) onPress();
+      if (onRelease) setTimeout(onRelease, 120);
+    });
+    return b;
+  }
+
+  btnGrid.appendChild(makePadButton('🔭<br>ZOOM', 'rgba(126,34,206,0.88)', () => {
+    emitKey('z', 'KeyZ', 'keydown');
+    emitMouse(2, 'mousedown');
+  }));
+
+  btnGrid.appendChild(makePadButton('🚗<br>NAIK', 'rgba(29,78,216,0.88)', () => {
+    emitKey('f', 'KeyF', 'keydown');
+  }, () => {
+    emitKey('f', 'KeyF', 'keyup');
+  }));
+
+  btnGrid.appendChild(makePadButton('✋<br>AKSI', 'rgba(14,116,144,0.88)', () => {
+    emitKey('e', 'KeyE', 'keydown');
+  }, () => {
+    emitKey('e', 'KeyE', 'keyup');
+  }));
+
+  btnGrid.appendChild(makePadButton('🏃<br>LARI', 'rgba(217,119,6,0.88)', () => {
+    sprintActive = true;
+    emitKey('Shift', 'ShiftLeft', 'keydown');
+  }, () => {
+    sprintActive = false;
+    emitKey('Shift', 'ShiftLeft', 'keyup');
+  }));
+
+  btnGrid.appendChild(makePadButton('🔫<br>GANTI', 'rgba(51,65,85,0.9)', () => {
+    emitKey('q', 'KeyQ', 'keydown');
+  }));
+
+  btnGrid.appendChild(makePadButton('🔥<br>TEMBAK', 'rgba(220,38,38,0.94)', () => {
+    emitMouse(0, 'mousedown');
+  }, () => {
+    emitMouse(0, 'mouseup');
+  }));
+
+  padRoot.appendChild(btnGrid);
+  document.body.appendChild(padRoot);
+
+  toggleMobileBtn.addEventListener('click', () => {
+    const nextVisible = padRoot.style.display === 'none';
+    padRoot.style.display = nextVisible ? 'block' : 'none';
+    toggleMobileBtn.textContent = nextVisible ? '📱 PAD: ON' : '📱 PAD: OFF';
+  });
+
+  // 5. LOOP GERAK HALUS JIKA ANALOG DIGERAKKAN
+  function mobileMotionLoop() {
+    if (padRoot.style.display !== 'none' && !window.isGamePaused) {
+      const mag = Math.hypot(joyVec.x, joyVec.y);
+      if (mag > 0.08) {
+        const p = getPlayerObj();
+        const veh = getActiveVehicle(p);
+        const speed = sprintActive ? 0.24 : 0.14;
+
+        if (veh && veh.mesh) {
+          veh.mesh.rotation.y -= joyVec.x * 0.035;
+          const forwardDrive = -joyVec.y * speed * 1.8;
+          veh.mesh.position.x += Math.sin(veh.mesh.rotation.y) * forwardDrive;
+          veh.mesh.position.z += Math.cos(veh.mesh.rotation.y) * forwardDrive;
+        } else if (p && p.mesh) {
+          const moveAngle = camYaw + Math.atan2(joyVec.x, -joyVec.y);
+          p.mesh.rotation.y = moveAngle;
+          p.mesh.position.x += Math.sin(moveAngle) * speed * Math.min(1, mag);
+          p.mesh.position.z += Math.cos(moveAngle) * speed * Math.min(1, mag);
+        }
+      }
+    }
+    requestAnimationFrame(mobileMotionLoop);
+  }
+  requestAnimationFrame(mobileMotionLoop);
+})();
 })();
