@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kota Merdeka 3D - Ultimate Open World</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="hud">
+    <div class="top-right">
+      <div class="stat-box money">Rp <span id="money">500.000</span></div>
+      <div class="bars">
+        <div class="bar-wrap"><div id="health-bar" class="bar health"></div></div>
+        <div class="bar-wrap"><div id="armor-bar" class="bar armor"></div></div>
+      </div>
+      <div class="stat-box wanted" id="wanted">☆☆☆☆☆</div>
+      <div class="stat-box time-box" id="clock">12:00</div>
+    </div>
+
+    <div class="mission-box" id="mission-text">
+      <b>MISI AKTIF:</b><br>
+      Ambil paket biru di kota atau kendarai mobil sport merah!
+    </div>
+
+    <div class="bottom-row">
+      <div class="radar-container">
+        <canvas id="radar" width="150" height="150"></canvas>
+      </div>
+      <div class="controls-hint">
+        <b>WASD</b>: Gerak/Setir &nbsp;|&nbsp; <b>SHIFT</b>: Lari/Nitro &nbsp;|&nbsp; <b>F</b>: Naik/Turun Mobil &nbsp;|&nbsp; <b>Klik Kiri</b>: Tembak &nbsp;|&nbsp; <b>R</b>: Reset Posisi
+      </div>
+    </div>
+  </div>
+
+  <div id="crosshair">+</div>
+  <div id="wasted-screen">
+    <h1>WASTED</h1>
+    <p>Biaya Rumah Sakit: -Rp 100.000</p>
+    <button id="respawn-btn">Lanjut Bermain</button>
+  </div>
+
+  <canvas id="game-canvas"></canvas>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
